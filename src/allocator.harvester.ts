@@ -235,7 +235,8 @@ export default class HarvesterAllocator extends BaseAllocator {
 	}
 
 	/**
-	 * Returns a curve that maps the average ratio of work to carry parts to the time taken to harvest and deposit energy
+	 * Returns a curve that maps the time taken to deposit energy and return to the source
+	 * to the ratio of MOVE parts per WORK part needed to achieve it
 	 * Uses the function ratio = (n / time) + offset
 	 * @param source (Id<Source>) The source to generate the curve for
 	 */
@@ -252,7 +253,7 @@ export default class HarvesterAllocator extends BaseAllocator {
 		const sourceDepositTimes = Array.from(
 			this.memory._sourceDepositTimes[sourceId],
 		);
-		sourceDepositTimes.sort((a, b) => a.workMoveRatio - b.workMoveRatio);
+		sourceDepositTimes.sort((a, b) => a.moveRatio - b.moveRatio);
 
 		let meanOffset = 0;
 		let meanAmplitude = 0;
@@ -261,8 +262,8 @@ export default class HarvesterAllocator extends BaseAllocator {
 		for (let i = 0; i < sourceDepositTimes.length - 1; i++) {
 			const time = sourceDepositTimes[i].time;
 			const nextTime = sourceDepositTimes[i + 1].time;
-			const ratio = sourceDepositTimes[i].workMoveRatio;
-			const nextRatio = sourceDepositTimes[i + 1].workMoveRatio;
+			const ratio = sourceDepositTimes[i].moveRatio;
+			const nextRatio = sourceDepositTimes[i + 1].moveRatio;
 
 			// Records with the same ratio don't describe the curve's shape (and would divide by zero)
 			if (nextRatio === ratio) {

@@ -8,7 +8,20 @@ import type { RoomID } from "./types";
 
 interface DepositRecord {
 	time: number;
-	workMoveRatio: number;
+	/**
+	 * MOVE parts per WORK part of the creep that made the trip.
+	 * Same units as the move ratio used when generating harvester bodies.
+	 */
+	moveRatio: number;
+}
+
+/**
+ * Old deposit records stored the inverse ratio (WORK parts per MOVE part) as workMoveRatio
+ */
+interface LegacyDepositRecord {
+	time: number;
+	workMoveRatio?: number;
+	moveRatio?: number;
 }
 
 interface AllocatorMemory {
@@ -31,6 +44,34 @@ export default class BaseAllocator {
 			Memory.allocator._collectionTimes = {};
 		}
 		this.memory = Memory.allocator;
+		this.migrateDepositRecords();
+	}
+
+	/**
+	 * Convert deposit records saved as workMoveRatio (WORK per MOVE) to moveRatio (MOVE per WORK)
+	 */
+	private migrateDepositRecords() {
+		for (const sourceId in this.memory._sourceDepositTimes) {
+			const records = this.memory._sourceDepositTimes[
+				sourceId as Id<Source>
+			] as LegacyDepositRecord[];
+			for (const record of records) {
+				if (
+					record.moveRatio === undefined &&
+					record.workMoveRatio !== undefined
+				) {
+					record.moveRatio = 1 / record.workMoveRatio;
+					delete record.workMoveRatio;
+				}
+			}
+			// Drop anything that couldn't be converted (e.g. a creep with no MOVE parts)
+			this.memory._sourceDepositTimes[sourceId as Id<Source>] = records.filter(
+				(record) =>
+					record.moveRatio !== undefined &&
+					Number.isFinite(record.moveRatio) &&
+					record.moveRatio > 0,
+			) as DepositRecord[];
+		}
 	}
 
 	/**

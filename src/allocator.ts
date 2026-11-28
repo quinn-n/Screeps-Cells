@@ -15,13 +15,18 @@ export function addSourceDepositTime(
 		memory._sourceDepositTimes[sourceId] = [];
 	}
 
-	const workMoveRatio =
-		creep.body.filter((part) => part.type === WORK).length /
-		creep.body.filter((part) => part.type === MOVE).length;
+	const workParts = creep.body.filter((part) => part.type === WORK).length;
+	const moveParts = creep.body.filter((part) => part.type === MOVE).length;
+	// Can't describe a ratio without both part types; the record would only poison the curve
+	if (workParts === 0 || moveParts === 0) {
+		return;
+	}
+	// MOVE parts per WORK part, matching the move ratio used to generate harvester bodies
+	const moveRatio = moveParts / workParts;
 
 	memory._sourceDepositTimes[sourceId].unshift({
 		time,
-		workMoveRatio,
+		moveRatio,
 	});
 	while (
 		memory._sourceDepositTimes[sourceId].length > BaseAllocator.HISTORY_LENGTH
