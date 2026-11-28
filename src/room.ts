@@ -153,9 +153,17 @@ export class BaseRoom extends Room implements Ticker {
 			opts.memory.role = role;
 
 			const spawnError = spawn.spawnCreep(body, name, opts);
-			if (spawnError !== OK) {
+			// Not enough energy yet; keep the entry and retry next tick
+			if (spawnError === ERR_NOT_ENOUGH_ENERGY || spawnError === ERR_BUSY) {
 				this.memory.spawnQueue.unshift(queueEntry);
 				return;
+			}
+			// Any other error will never succeed, so drop the entry rather than block the queue forever
+			if (spawnError !== OK) {
+				console.log(
+					`Dropping ${role} ${name} from spawn queue in room ${this.name}: spawnCreep returned ${spawnError} for body [${body.join(", ")}]`,
+				);
+				continue;
 			}
 			const cost = this._getCreepCost(body);
 			this.addEnergySpent(cost);
