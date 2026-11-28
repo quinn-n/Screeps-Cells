@@ -11,12 +11,19 @@ import type { BaseRoom } from "./room";
  */
 const TARGET_BUILD_TIME = CREEP_LIFE_TIME;
 
+/**
+ * Most builders a room may have at once, including one waiting in the spawn queue.
+ * Builders that harvest for themselves crowd the sources, which throws off the harvesters'
+ * deposit times and makes the harvester allocator spawn far more harvesters than it needs.
+ */
+const MAX_CONSTRUCTORS_PER_ROOM = 3;
+
 const CONSTRUCTOR_SEGMENT: BodyPartConstant[] = [WORK, CARRY, MOVE];
 
 export default class ConstructorAllocator extends BaseAllocator {
 	/**
 	 * Allocates enough builders to a room to finish its construction sites within TARGET_BUILD_TIME.
-	 * Pulls from parked creeps first, then spawns new creeps.
+	 * Pulls from parked creeps first, then spawns new creeps, up to MAX_CONSTRUCTORS_PER_ROOM.
 	 * Builders are only released once there's nothing left to build: releasing them as the
 	 * remaining work shrinks would leave the tail end of every job to a single creep.
 	 */
@@ -27,12 +34,19 @@ export default class ConstructorAllocator extends BaseAllocator {
 			return;
 		}
 
+		const isConstructorQueued = room.hasTaskInSpawnQueue(WORKER_TASK_BUILDING);
+		const constructors = this.releaseConstructorsOverCap(
+			room,
+			isConstructorQueued ? 1 : 0,
+		);
+		let constructorCount = constructors.length + (isConstructorQueued ? 1 : 0);
+
 		const targetRate = energyNeeded / TARGET_BUILD_TIME;
 		const currentRate = _.sum(
-			this.getConstructors(room).map((creep) => this.getBuildRate(room, creep)),
+			constructors.map((creep) => this.getBuildRate(room, creep)),
 		);
 		let neededRate = targetRate - currentRate;
-		if (neededRate <= 0) {
+		if (neededRate <= 0 || constructorCount >= MAX_CONSTRUCTORS_PER_ROOM) {
 			return;
 		}
 
@@ -49,7 +63,7 @@ export default class ConstructorAllocator extends BaseAllocator {
 		);
 
 		for (const creep of parkedCreeps) {
-			if (neededRate <= 0) {
+			if (neededRate <= 0 || constructorCount >= MAX_CONSTRUCTORS_PER_ROOM) {
 				return;
 			}
 			const buildRate = this.getBuildRate(room, creep);
@@ -63,14 +77,15 @@ export default class ConstructorAllocator extends BaseAllocator {
 			creep.memory.targetConstructionSite = undefined;
 			creep.memory.collectingSince = undefined;
 			neededRate -= buildRate;
+			constructorCount++;
 		}
 
-		if (neededRate <= 0) {
+		if (neededRate <= 0 || constructorCount >= MAX_CONSTRUCTORS_PER_ROOM) {
 			return;
 		}
 
 		// One queued builder at a time; it's counted as a constructor as soon as it starts spawning
-		if (room.hasTaskInSpawnQueue(WORKER_TASK_BUILDING)) {
+		if (isConstructorQueued) {
 			return;
 		}
 
@@ -169,6 +184,28 @@ export default class ConstructorAllocator extends BaseAllocator {
 			body.push(...CONSTRUCTOR_SEGMENT);
 		}
 		return body;
+	}
+
+	/**
+	 * Park the smallest builders in the room until it's within MAX_CONSTRUCTORS_PER_ROOM,
+	 * so rooms that already have too many shed them instead of waiting for them to die.
+	 * @param queuedCount (number) Builders waiting in the spawn queue, which count toward the cap
+	 * @returns (WorkerCreep[]) The builders left in the room
+	 */
+	private releaseConstructorsOverCap(room: Room, queuedCount: number) {
+		const constructors = this.getConstructors(room);
+		// Largest first, so the smallest are the ones released
+		constructors.sort(
+			(a, b) => this.getBuildRate(room, b) - this.getBuildRate(room, a),
+		);
+		const maxCreeps = Math.max(MAX_CONSTRUCTORS_PER_ROOM - queuedCount, 0);
+		for (const creep of constructors.slice(maxCreeps)) {
+			console.log(
+				`Releasing creep ${creep.name} from construction in room ${room.name}: over the cap of ${MAX_CONSTRUCTORS_PER_ROOM} constructors`,
+			);
+			creep.memory.targetTask = undefined;
+		}
+		return constructors.slice(0, maxCreeps);
 	}
 
 	/**
