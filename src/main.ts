@@ -9,7 +9,7 @@ import { ROLE_WORKER_CREEP } from "./creep.types";
 import type { WorkerCreep } from "./creep.worker";
 import { BaseRoom } from "./room";
 
-function loop() {
+export function loop() {
 	cleanup.run();
 
 	allocateCreeps();
@@ -86,6 +86,3 @@ function allocateCreeps() {
 		}
 	}
 }
-
-// Make sure the game can find the loop function
-module.exports = { loop };

@@ -375,6 +375,6 @@ export class WorkerCreep extends BaseCreep {
 		return this.memory.startTime;
 	}
 
-	public memory: WorkerCreepMemory = this.memory;
-	public room: BaseRoom = BaseRoom.fromRoom(this.room);
+	public override memory: WorkerCreepMemory = this.memory;
+	public override room: BaseRoom = BaseRoom.fromRoom(this.room);
 }
