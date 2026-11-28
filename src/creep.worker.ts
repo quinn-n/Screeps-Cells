@@ -25,6 +25,7 @@ export class WorkerCreep extends BaseCreep {
 					this.startTime = Game.time;
 					this.currentTask = WORKER_TASK_DEPOSITING;
 				} else {
+					this.memory.returningTo = undefined;
 					this.switchToTargetTask();
 				}
 			}
@@ -50,11 +51,9 @@ export class WorkerCreep extends BaseCreep {
 					return;
 				}
 
-				addSourceDepositTime(
-					this.memory.targetSource,
-					this,
-					Game.time - this.startTime,
-				);
+				// Keep the clock running until the creep is back at the source,
+				// so the recorded time covers the whole trip away from it
+				this.memory.returningTo = this.memory.targetSource;
 			}
 		}
 
@@ -121,6 +120,8 @@ export class WorkerCreep extends BaseCreep {
 			return ERR_INVALID_TARGET;
 		}
 
+		this._recordReturnTrip(source);
+
 		if (this.store.getFreeCapacity() === 0) {
 			return ERR_FULL;
 		}
@@ -132,6 +133,23 @@ export class WorkerCreep extends BaseCreep {
 		}
 
 		return harvestError;
+	}
+
+	/**
+	 * Once the creep is back next to its source after depositing,
+	 * record how long it spent away (depositing plus the walk back).
+	 */
+	private _recordReturnTrip(source: Source) {
+		const returningTo = this.memory.returningTo;
+		if (returningTo === undefined || !this.pos.isNearTo(source)) {
+			return;
+		}
+		this.memory.returningTo = undefined;
+		// Reassigned to another source on the way back; the trip doesn't describe either source
+		if (returningTo !== source.id) {
+			return;
+		}
+		addSourceDepositTime(source.id, this, Game.time - this.startTime);
 	}
 
 	/**

@@ -36,6 +36,11 @@ export interface WorkerCreepMemory extends BaseCreepMemory {
 	targetSource?: Id<Source>;
 	currentTask: WorkerCreepTask;
 	startTime: number;
+	/**
+	 * Source the creep is walking back to after depositing.
+	 * Set while the deposit round trip is being timed; cleared on arrival.
+	 */
+	returningTo?: Id<Source>;
 }
 
 export type WorkerCreepTask =
