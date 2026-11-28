@@ -8,7 +8,9 @@
 		"forceConsistentCasingInFileNames": true,
 		// Build into another directory to keep the game happy and keep this one from being a mess.
 		"outDir": "../cells-dist/",
-		"lib": ["es2016", "dom"]
+		"rootDir": "src",
+		"lib": ["es2016", "dom"],
+		"types": ["screeps", "lodash", "node"]
 	},
 	"include": ["src/**/*"],
 	"exclude": ["node_modules/**/*"]
