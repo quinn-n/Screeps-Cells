@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(npm run lint*)",
+      "Bash(npm run fmt*)",
+      "Bash(npm run typecheck*)",
+      "Bash(npm run build*)",
+      "Bash(npm run test*)",
+      "Bash(npm run coverage*)",
+      "Bash(npm run check*)",
+      "Bash(npm run cycles*)",
+      "Bash(npm run clean*)",
+      "Bash(npm test*)",
+      "Bash(npm ci)",
+      "Bash(npm ls *)",
+      "Bash(npm view *)",
+      "Bash(npm audit *)",
+      "Bash(./node_modules/.bin/biome *)",
+      "Bash(./node_modules/.bin/tsc *)",
+      "Bash(./node_modules/.bin/vitest *)",
+      "Bash(node scripts/screeps.mjs probe*)",
+      "Bash(node scripts/screeps.mjs branches*)",
+      "Bash(node scripts/screeps.mjs verify*)",
+      "Bash(node scripts/screeps.mjs code-get*)",
+      "Bash(node scripts/screeps.mjs memory-get*)",
+      "Bash(node scripts/screeps.mjs time*)",
+      "Bash(node scripts/screeps.mjs console-tail*)",
+      "Bash(node scripts/screeps.mjs restore*)",
+      "Bash(node scripts/cycles-canary.mjs*)",
+      "Bash(node --no-node-snapshot test/sim/probe.mjs)",
+      "Bash(curl -fsS -m 3 http://127.0.0.1:21025/api/version)",
+      "Bash(curl -fsS -m 3 http://127.0.0.1:21025/api/authmod)",
+      "Bash(node --version)",
+      "Bash(npm --version)",
+      "Bash(git diff *)",
+      "Bash(git status *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git branch --list*)",
+      "Bash(git branch -a*)",
+      "Bash(git branch --show-current*)",
+      "Bash(git rev-parse *)",
+      "Bash(git merge-base *)",
+      "Bash(git worktree list*)",
+      "Bash(git check-ignore *)"
+    ],
+    "ask": [
+      "Bash(npm install *)",
+      "Bash(npm ci --prefix test/sim*)",
+      "Bash(npm audit fix*)",
+      "Bash(npm run deploy:local*)",
+      "Bash(node scripts/sync-dist.mjs *)",
+      "Bash(node scripts/screeps.mjs upload *)",
+      "Bash(node scripts/screeps.mjs activate *)",
+      "Bash(node scripts/screeps.mjs session *)",
+      "Bash(node scripts/screeps.mjs clone *)",
+      "Bash(git push *)",
+      "Bash(git worktree add *)",
+      "Bash(git worktree remove *)",
+      "Bash(git rebase *)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr edit *)",
+      "Bash(sudo *)"
+    ],
+    "deny": [
+      "Bash(*21026*)",
+      "Bash(npx screeps*)",
+      "Bash(*screeps-launcher*)",
+      "Bash(*screeps cli*)",
+      "Bash(*screeps-api*)",
+      "Bash(*resetAllData*)",
+      "Bash(*pauseSimulation*)",
+      "Bash(*resumeSimulation*)",
+      "Bash(*runCronjob*)",
+      "Bash(*sendServerMessage*)",
+      "Bash(*setTickDuration*)",
+      "Bash(*setTickRate*)",
+      "Bash(*removeRoom*)",
+      "Bash(*removeUser*)",
+      "Bash(*respawnUser*)",
+      "Bash(*banUser*)",
+      "Bash(*removeBots*)",
+      "Bash(*importMap*)",
+      "Bash(*setCPULimit*)",
+      "Bash(*setPassword*)",
+      "Bash(*createAuthToken*)",
+      "Bash(*/api/user/respawn*)",
+      "Bash(*/api/user/delete-branch*)",
+      "Bash(*/api/user/console*)",
+      "Bash(*/api/user/memory-segment*)",
+      "Bash(*/api/game/place-spawn*)",
+      "Bash(*/api/game/add-*)",
+      "Bash(*/api/game/create-*)",
+      "Bash(*/api/game/remove-*)",
+      "Bash(*/api/user/auth-token*)",
+      "Bash(*/api/user/password*)",
+      "Bash(*/api/user/email*)",
+      "Bash(*set-active-branch*)",
+      "Bash(curl *-X POST*)",
+      "Bash(curl *--data*)",
+      "Bash(curl * -d *)",
+      "Bash(curl *--json*)",
+      "Bash(*SCREEPS_ALLOW_OFFICIAL*)",
+      "Bash(*screeps.mjs*--server main*)",
+      "Bash(*screeps.mjs*--server season*)",
+      "Bash(*screeps.mjs*--server ptr*)",
+      "Bash(git clean *x*)",
+      "Bash(git clean *X*)",
+      "Bash(npm install -g *)",
+      "Bash(npm i -g *)",
+      "Bash(npm publish*)",
+      "Read(~/.config/screeps/**)",
+      "Read(**/.screeps.yaml)",
+      "Read(**/.screeps.yml)",
+      "Read(**/.screeps.json)",
+      "Read(**/screeps.json)",
+      "Read(**/.screepsrc)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(~/.var/app/com.valvesoftware.Steam/.config/Screeps/Default/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/protect-sensitive-files.sh\"", "timeout": 10 }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-screeps-commands.sh\"", "timeout": 10 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/biome-check.sh\"", "timeout": 60 }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/diff-leak-scan.sh\"", "timeout": 30 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/diff-leak-scan.sh\"", "timeout": 30 }
+        ]
+      }
+    ]
+  }
+}

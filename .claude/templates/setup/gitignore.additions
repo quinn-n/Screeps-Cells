@@ -1,0 +1,13 @@
+# --- screeps-bot-studio (appended by /setup; keep the existing *.js, dist/, **/config.cell.* lines) ---
+.worktrees/
+.claude/worktrees/
+.claude/settings.local.json
+.vitest/
+coverage/
+screeps-artifacts/
+.screeps.yaml
+.screeps.yml
+.screeps.json
+screeps.json
+.screepsrc
+.env*

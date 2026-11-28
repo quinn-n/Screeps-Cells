@@ -1,0 +1,9 @@
+{
+	"name": "screeps-cells-sim",
+	"private": true,
+	"description": "Opt-in headless simulation for Screeps-Cells (/setup --with-sim). Own lockfile: first install is npm install --prefix test/sim --ignore-scripts=false (creates test/sim/package-lock.json; native isolated-vm build), npm ci --prefix test/sim --ignore-scripts=false thereafter. Never part of npm run check or CI.",
+	"dependencies": {
+		"screeps": "4.3.3",
+		"screeps-server-mockup": "github:screepers/screeps-server-mockup#703645f408dbe770cbe8cb640c5ed8995f5e1c44"
+	}
+}

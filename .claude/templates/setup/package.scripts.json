@@ -1,0 +1,28 @@
+{
+	"_comment": "Merged into package.json by /setup commit C2. Copy `scripts` verbatim. Add each `devDependencies` name with `npm install -D` (ranges from `npm view` via fact-checker; never hand-edit package-lock.json): lodash exactly 3.10.1 (the server's), @vitest/coverage-v8 exactly the installed vitest version, vite only if `npm ls` shows vitest's peer unmet. Also move @types/* to devDependencies; remove madge if O6 is accepted.",
+	"scripts": {
+		"clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+		"build": "npm run clean && tsc -p tsconfig.json",
+		"fmt": "biome check --write .",
+		"lint": "biome ci --error-on-warnings .",
+		"typecheck": "tsc --noEmit -p tsconfig.test.json",
+		"test": "vitest run --project unit --project smoke",
+		"test:unit": "vitest run --project unit",
+		"test:smoke": "vitest run --project smoke",
+		"test:sim": "vitest run --project sim",
+		"coverage": "vitest run --coverage --project unit",
+		"cycles": "node scripts/cycles-canary.mjs",
+		"check": "npm run lint && npm run typecheck && npm run build && npm test && npm run cycles",
+		"deploy:local": "npm run build && node scripts/sync-dist.mjs ../cells-dist",
+		"screeps": "node scripts/screeps.mjs"
+	},
+	"devDependencies": [
+		"vitest",
+		"vite",
+		"@vitest/coverage-v8",
+		"lodash@3.10.1",
+		"@screeps/common",
+		"fast-check",
+		"yaml"
+	]
+}

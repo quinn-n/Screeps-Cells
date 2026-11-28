@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "_comment": [
+    "Copy to .claude/settings.local.json for personal overrides. That file is gitignored and listed in $(git rev-parse --git-common-dir)/info/exclude; in a worktree, Claude Code reads it from the MAIN checkout's root, so one copy covers every .worktrees/<slug>.",
+    "The entries below cover low-risk steps of /setup and /features (preflight probes, switching branches, committing slices) so they don't prompt every time.",
+    "Deny rules are NOT a security boundary: they match literal command text and miss sh -c, absolute paths and scripts. The real guards are the guard-screeps-commands.sh hook and the allow-listed scripts/screeps.mjs wrapper; never remove either.",
+    "INTENTIONALLY STILL PROMPTED (settings.json ask rules; ask beats allow): git push, gh pr create/edit, git worktree add/remove, git rebase, npm install, npm run deploy:local, sync-dist, and the wrapper's upload/activate/session/clone.",
+    "Optional, not recommended by default: silent scratch-branch uploads with \"Bash(node scripts/screeps.mjs upload --branch cells-test *)\". Because ask rules take precedence over allow rules, this likely keeps prompting while settings.json asks for upload; check with /permissions after adding it, and never widen it to the live branch."
+  ],
+  "permissions": {
+    "allow": [
+      "Bash(gh --version)",
+      "Bash(gh auth status*)",
+      "Bash(git remote get-url *)",
+      "Bash(git show-ref *)",
+      "Bash(git switch *)",
+      "Bash(git add *)",
+      "Bash(git commit *)"
+    ]
+  }
+}

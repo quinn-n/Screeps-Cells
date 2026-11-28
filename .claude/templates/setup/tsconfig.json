@@ -1,0 +1,23 @@
+{
+	"compilerOptions": {
+		"target": "ES2022",
+		"lib": ["ES2022"],
+		"module": "CommonJS",
+		"moduleResolution": "bundler",
+		"types": ["screeps", "lodash"],
+		"rootDir": "src",
+		"outDir": "dist",
+		"strict": true,
+		"useDefineForClassFields": false,
+		"noImplicitOverride": true,
+		"noImplicitReturns": true,
+		"noFallthroughCasesInSwitch": true,
+		"isolatedModules": true,
+		"noEmitOnError": true,
+		"skipLibCheck": true,
+		"esModuleInterop": true,
+		"forceConsistentCasingInFileNames": true
+	},
+	"include": ["src/**/*.ts"],
+	"exclude": ["**/*.test.ts", ".worktrees", ".claude/worktrees", "test"]
+}
