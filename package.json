@@ -1,15 +1,31 @@
 {
-  "dependencies": {
-    "@types/lodash": "~3.10.9",
-    "@types/node": "^24.19.4",
-    "@types/screeps": "^3.4.0"
-  },
-  "scripts": {
-    "build": "tsc"
-  },
-  "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
-    "madge": "^8.0.0",
-    "typescript": "^7.0.2"
-  }
+	"scripts": {
+		"clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+		"build": "npm run clean && tsc -p tsconfig.json",
+		"fmt": "biome check --write .",
+		"lint": "biome ci --error-on-warnings .",
+		"typecheck": "tsc --noEmit -p tsconfig.test.json",
+		"test": "vitest run --project unit --project smoke",
+		"test:unit": "vitest run --project unit",
+		"test:smoke": "vitest run --project smoke",
+		"test:sim": "vitest run --project sim",
+		"coverage": "vitest run --coverage --project unit",
+		"cycles": "node scripts/cycles-canary.mjs",
+		"check": "npm run lint && npm run typecheck && npm run build && npm test && npm run cycles",
+		"deploy:local": "npm run build && node scripts/sync-dist.mjs ../cells-dist",
+		"screeps": "node scripts/screeps.mjs"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.9",
+		"@screeps/common": "^2.16.1",
+		"@types/lodash": "~3.10.9",
+		"@types/node": "^24.19.4",
+		"@types/screeps": "^3.4.0",
+		"@vitest/coverage-v8": "5.1.1",
+		"fast-check": "^4.11.0",
+		"lodash": "3.10.1",
+		"typescript": "^7.0.2",
+		"vitest": "5.1.1",
+		"yaml": "^2.9.1"
+	}
 }
