@@ -1,6 +1,7 @@
-import { addSourceDepositTime } from "./allocator";
+import { addCollectionTime, addSourceDepositTime } from "./allocator";
 import { BaseCreep } from "./creep.base";
 import {
+	WORKER_TASK_BUILDING,
 	WORKER_TASK_DEPOSITING,
 	WORKER_TASK_HARVESTING,
 	WORKER_TASK_UPGRADING,
@@ -63,27 +64,80 @@ export class WorkerCreep extends BaseCreep {
 			}
 		}
 
+		if (this.currentTask === WORKER_TASK_BUILDING) {
+			// Released by the allocator; drop the job and pick up the new target task
+			if (this.targetTask !== WORKER_TASK_BUILDING) {
+				this.memory.targetConstructionSite = undefined;
+				this.memory.collectingSince = undefined;
+				this.switchToTargetTask();
+			}
+		}
+
+		if (this.currentTask === WORKER_TASK_BUILDING) {
+			// Clear targetSource after harvesting
+			this.memory.targetSource = undefined;
+
+			const err = this._build();
+			if (err === ERR_NOT_FOUND) {
+				// Nothing left to build; park until the allocator finds a new task
+				this.memory.collectingSince = undefined;
+				this.targetTask = undefined;
+				this.switchToTargetTask();
+				return;
+			}
+			if (err === ERR_NOT_ENOUGH_RESOURCES) {
+				this._refillEnergy();
+			}
+		}
+
 		if (this.currentTask === WORKER_TASK_UPGRADING) {
 			// Clear targetSource after harvesting
 			this.memory.targetSource = undefined;
 
 			const err = this._upgradeController();
 			if (err === ERR_NOT_ENOUGH_RESOURCES) {
-				const collectionErr = this._collectResource(RESOURCE_ENERGY);
-				// Harvest own energy if the room has none in storage
-				if (collectionErr === ERR_NOT_ENOUGH_RESOURCES) {
-					const source = this.findClosestSource();
-					if (source === ERR_NOT_ENOUGH_RESOURCES) {
-						console.log(
-							`Creep ${this.name} in room ${this.room.name} has no sources to harvest from!`,
-						);
-						return;
-					}
-					this.memory.targetSource = source.id;
-					this.currentTask = WORKER_TASK_HARVESTING;
-				}
+				this._refillEnergy();
 			}
 		}
+	}
+
+	/**
+	 * Refill energy from the room's storage structures,
+	 * or harvest it from the closest source if they're empty.
+	 * Starts the collection clock, stopped by _recordCollectionTrip once the creep is back at work.
+	 */
+	private _refillEnergy() {
+		if (this.memory.collectingSince === undefined) {
+			this.memory.collectingSince = Game.time;
+		}
+
+		const collectionErr = this._collectResource(RESOURCE_ENERGY);
+		// Harvest own energy if the room has none in storage
+		if (collectionErr !== ERR_NOT_ENOUGH_RESOURCES) {
+			return;
+		}
+		const source = this.findClosestSource();
+		if (source === ERR_NOT_ENOUGH_RESOURCES) {
+			console.log(
+				`Creep ${this.name} in room ${this.room.name} has no sources to harvest from!`,
+			);
+			return;
+		}
+		this.memory.targetSource = source.id;
+		this.currentTask = WORKER_TASK_HARVESTING;
+	}
+
+	/**
+	 * Once the creep is back at work after refilling,
+	 * record how long it spent collecting energy (including the walk back).
+	 */
+	private _recordCollectionTrip() {
+		const collectingSince = this.memory.collectingSince;
+		if (collectingSince === undefined) {
+			return;
+		}
+		this.memory.collectingSince = undefined;
+		addCollectionTime(this.room.name, Game.time - collectingSince);
 	}
 
 	/**
@@ -252,8 +306,54 @@ export class WorkerCreep extends BaseCreep {
 		const upgradeError = this.upgradeController(controller);
 		if (upgradeError === ERR_NOT_IN_RANGE) {
 			this.moveTo(controller);
+		} else if (upgradeError === OK) {
+			this._recordCollectionTrip();
 		}
 		return OK;
+	}
+
+	/**
+	 * Build the creep's target construction site, picking the closest one if it has none.
+	 * @returns {number} - ERR_NOT_FOUND if there's nothing to build, ERR_NOT_ENOUGH_RESOURCES if the creep
+	 * is out of energy, OK if building or moving to the site, or the error code from Creep.build
+	 */
+	private _build() {
+		const site = this._getConstructionSite();
+		if (site === null) {
+			return ERR_NOT_FOUND;
+		}
+
+		if (this.store[RESOURCE_ENERGY] === 0) {
+			return ERR_NOT_ENOUGH_RESOURCES;
+		}
+
+		const buildError = this.build(site);
+		if (buildError === ERR_NOT_IN_RANGE) {
+			this.moveTo(site, { range: 3 });
+			return OK;
+		}
+		if (buildError === OK) {
+			this._recordCollectionTrip();
+		}
+		return buildError;
+	}
+
+	/**
+	 * Get the creep's target construction site.
+	 * If it's finished or missing, retarget to the closest site in the room.
+	 */
+	private _getConstructionSite() {
+		const siteId = this.memory.targetConstructionSite;
+		if (siteId !== undefined) {
+			const site = Game.getObjectById(siteId);
+			if (site !== null) {
+				return site;
+			}
+		}
+
+		const site = this.pos.findClosestByRange(FIND_MY_CONSTRUCTION_SITES);
+		this.memory.targetConstructionSite = site?.id;
+		return site;
 	}
 
 	/**

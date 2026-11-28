@@ -1,5 +1,24 @@
 import BaseAllocator from "./allocator.base";
 import type { BaseCreep } from "./creep.base";
+import type { RoomID } from "./types";
+
+/**
+ * Add a new energy collection time to the room's history.
+ * If the history is longer than HISTORY_LENGTH, remove the oldest entries.
+ */
+export function addCollectionTime(roomName: RoomID, time: number) {
+	const memory = Memory.allocator;
+	if (memory._collectionTimes[roomName] === undefined) {
+		memory._collectionTimes[roomName] = [];
+	}
+
+	memory._collectionTimes[roomName].unshift(time);
+	while (
+		memory._collectionTimes[roomName].length > BaseAllocator.HISTORY_LENGTH
+	) {
+		memory._collectionTimes[roomName].pop();
+	}
+}
 
 /**
  * Add a new deposit time to the source's history.

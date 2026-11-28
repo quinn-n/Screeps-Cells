@@ -1,4 +1,5 @@
 import _ from "lodash";
+import ConstructorAllocator from "./allocator.constructor";
 import HarvesterAllocator from "./allocator.harvester";
 import UpgraderAllocator from "./allocator.upgrader";
 import cleanup from "./cleanup";
@@ -75,6 +76,10 @@ function allocateCreeps() {
 				}
 				harvesterAllocator.allocateCreeps(baseRoom, harvestRatio);
 			}
+
+			// Before upgraders: a queued constructor holds back new upgraders until it spawns
+			const constructorAllocator = new ConstructorAllocator();
+			constructorAllocator.allocateCreeps(baseRoom);
 
 			const upgraderAllocator = new UpgraderAllocator();
 			upgraderAllocator.allocateCreeps(baseRoom);

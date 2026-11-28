@@ -2,7 +2,6 @@ import _ from "lodash";
 import BaseAllocator from "./allocator.base";
 import { generateCreepName } from "./creep.base";
 import { ROLE_WORKER_CREEP, WORKER_TASK_UPGRADING } from "./creep.types";
-import { mean } from "./misc";
 import type { BaseRoom } from "./room";
 
 export default class UpgraderAllocator extends BaseAllocator {
@@ -54,20 +53,6 @@ export default class UpgraderAllocator extends BaseAllocator {
 				targetTask: WORKER_TASK_UPGRADING,
 			},
 		});
-	}
-
-	/**
-	 * Calculates the mean collection time for a given room
-	 * @param room (BaseRoom) The room to calculate the collection time for
-	 */
-	public getAverageCollectionTime(room: BaseRoom) {
-		if (
-			this.memory._collectionTimes[room.name] === undefined ||
-			this.memory._collectionTimes[room.name].length === 0
-		) {
-			return 1;
-		}
-		return mean(this.memory._collectionTimes[room.name]);
 	}
 
 	/**

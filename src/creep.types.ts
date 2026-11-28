@@ -41,6 +41,15 @@ export interface WorkerCreepMemory extends BaseCreepMemory {
 	 * Set while the deposit round trip is being timed; cleared on arrival.
 	 */
 	returningTo?: Id<Source>;
+	/**
+	 * Construction site a builder is working on. Picked by the creep; cleared once it's finished.
+	 */
+	targetConstructionSite?: Id<ConstructionSite>;
+	/**
+	 * Tick an upgrader or builder ran out of energy and started refilling.
+	 * Cleared once it's back at work, recording the trip as a room collection time.
+	 */
+	collectingSince?: number;
 }
 
 export type WorkerCreepTask =

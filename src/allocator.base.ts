@@ -242,6 +242,20 @@ export default class BaseAllocator {
 	}
 
 	/**
+	 * Calculates the mean collection time for a given room
+	 * @param room (Room) The room to calculate the collection time for
+	 */
+	public getAverageCollectionTime(room: Room) {
+		if (
+			this.memory._collectionTimes[room.name] === undefined ||
+			this.memory._collectionTimes[room.name].length === 0
+		) {
+			return 1;
+		}
+		return mean(this.memory._collectionTimes[room.name]);
+	}
+
+	/**
 	 * Add a new collection time to the room's history.
 	 * If the history is longer than HISTORY_LENGTH, remove the oldest entries.
 	 * @param room (BaseRoom) The room to add a collection time for
