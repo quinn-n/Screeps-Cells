@@ -87,18 +87,15 @@ export default class HarvesterAllocator extends BaseAllocator {
 		}
 
 		// If we still need more capacity, spawn new creeps
+		neededCapacity -= capacityAdded;
 
-		// If there's already a worker in the spawn queue, don't add another
-		if (room.hasRoleInSpawnQueue(ROLE_WORKER_CREEP)) {
-			// Failed to allocate capacity when needed
-			if (capacityAdded === 0) {
-				return false;
-			}
-			// Allocated capacity earlier despite not being able to spawn a new creep
-			return true;
+		// If there's already a harvester in the spawn queue, don't add another.
+		// Only harvesters block this; queued upgraders must not starve the room of harvesters.
+		if (room.hasTaskInSpawnQueue(WORKER_TASK_HARVESTING)) {
+			// Failed to allocate capacity when needed: the source has no harvesting capacity at all
+			return neededCapacity <= 0 || currentEstimate + capacityAdded > 0;
 		}
 
-		neededCapacity -= capacityAdded;
 		if (neededCapacity <= 0) {
 			return true;
 		}
@@ -111,12 +108,19 @@ export default class HarvesterAllocator extends BaseAllocator {
 		console.log(
 			`Requesting new harvester ${name} for source ${source.id} which needs ${neededCapacity} capacity.`,
 		);
-		room.addCreepToSpawnQueue(ROLE_WORKER_CREEP, harvesterBody, name, {
-			memory: {
-				targetSource: source.id,
-				targetTask: WORKER_TASK_HARVESTING,
+		// Harvesters go to the front of the queue so they're never stuck behind upgraders
+		room.addCreepToSpawnQueue(
+			ROLE_WORKER_CREEP,
+			harvesterBody,
+			name,
+			{
+				memory: {
+					targetSource: source.id,
+					targetTask: WORKER_TASK_HARVESTING,
+				},
 			},
-		});
+			true,
+		);
 		return true;
 	}
 

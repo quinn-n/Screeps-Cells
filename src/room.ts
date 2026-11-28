@@ -1,6 +1,11 @@
 import _ from "lodash";
 import type { BaseCreep } from "./creep.base";
-import type { BaseCreepMemory, CreepMemoryMap, CreepType } from "./creep.types";
+import type {
+	BaseCreepMemory,
+	CreepMemoryMap,
+	CreepTask,
+	CreepType,
+} from "./creep.types";
 import type { Ticker } from "./ticker";
 import type { StorageStructure } from "./types";
 
@@ -184,14 +189,21 @@ export class BaseRoom extends Room implements Ticker {
 	 * @param body (BodyPartConstant[]) The body parts of the creep.
 	 * @param name (string) The name of the creep.
 	 * @param opts (SpawnQueueOptions) The options for spawning the creep.
+	 * @param priority (boolean) Add the creep to the front of the queue instead of the back.
 	 */
 	public addCreepToSpawnQueue<Creep_T extends CreepType>(
 		role: Creep_T,
 		body: BodyPartConstant[],
 		name: string,
 		opts: SpawnQueueOptions<Creep_T> = {},
+		priority = false,
 	) {
-		this.memory.spawnQueue.push({ body, name, opts, role });
+		const entry = { body, name, opts, role };
+		if (priority) {
+			this.memory.spawnQueue.unshift(entry);
+		} else {
+			this.memory.spawnQueue.push(entry);
+		}
 	}
 
 	/**
@@ -202,6 +214,17 @@ export class BaseRoom extends Room implements Ticker {
 	public hasRoleInSpawnQueue(role: CreepType) {
 		return this.memory.spawnQueue.some((entry) => {
 			return entry.role === role;
+		});
+	}
+
+	/**
+	 * Check if a creep with the given target task is in the spawn queue
+	 * @param task (CreepTask) The task to check for
+	 * @returns (boolean)
+	 */
+	public hasTaskInSpawnQueue(task: CreepTask) {
+		return this.memory.spawnQueue.some((entry) => {
+			return entry.opts.memory?.targetTask === task;
 		});
 	}
 
