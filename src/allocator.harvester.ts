@@ -104,6 +104,13 @@ export default class HarvesterAllocator extends BaseAllocator {
 			source,
 			neededCapacity / ENERGY_REGEN_TIME,
 		);
+		if (harvesterBody.length === 0) {
+			console.log(
+				`Couldn't generate a harvester body for source ${source.id}; not queueing a harvester.`,
+			);
+			return currentEstimate + capacityAdded > 0;
+		}
+
 		const name = generateCreepName(ROLE_WORKER_CREEP);
 		console.log(
 			`Requesting new harvester ${name} for source ${source.id} which needs ${neededCapacity} capacity.`,
@@ -149,7 +156,11 @@ export default class HarvesterAllocator extends BaseAllocator {
 		const targetDepositTime = harvestTime / targetHarvestDepositTimeRatio;
 		// Round to the nearest power of 2 (including negative powers)
 		// because you can't add less than 1 move part to a creep
-		const targetMoveRatio = depositTimeToMoveRatioFcn(targetDepositTime);
+		let targetMoveRatio = depositTimeToMoveRatioFcn(targetDepositTime);
+		// The fitted curve can produce nonsense (NaN, negative) from noisy data; fall back to 1:1
+		if (!Number.isFinite(targetMoveRatio) || targetMoveRatio <= 0) {
+			targetMoveRatio = 1;
+		}
 		const roundedMoveRatio = roundToPowerOfTwo(targetMoveRatio);
 		// Cap move ratio at 2, as this will result in creeps with 1:1 work:move parts which will move at max speed
 		// (except on swamp. Might be worth considering in the future.)
@@ -245,6 +256,7 @@ export default class HarvesterAllocator extends BaseAllocator {
 
 		let meanOffset = 0;
 		let meanAmplitude = 0;
+		let pairCount = 0;
 
 		for (let i = 0; i < sourceDepositTimes.length - 1; i++) {
 			const time = sourceDepositTimes[i].time;
@@ -252,18 +264,33 @@ export default class HarvesterAllocator extends BaseAllocator {
 			const ratio = sourceDepositTimes[i].workMoveRatio;
 			const nextRatio = sourceDepositTimes[i + 1].workMoveRatio;
 
+			// Records with the same ratio don't describe the curve's shape (and would divide by zero)
+			if (nextRatio === ratio) {
+				continue;
+			}
+
 			// This is a linear approximation of the curve. With enough data points, this should be good enough
 			// See notebook for math behind these calculations
 			const offset =
 				(nextRatio * nextTime - ratio * time) / (nextRatio - ratio);
 			const amplitude = time * (ratio - offset);
 
+			if (!Number.isFinite(offset) || !Number.isFinite(amplitude)) {
+				continue;
+			}
+
 			meanOffset += offset;
 			meanAmplitude += amplitude;
+			pairCount++;
 		}
 
-		meanOffset /= sourceDepositTimes.length - 1;
-		meanAmplitude /= sourceDepositTimes.length - 1;
+		// Not enough distinct ratios to fit a curve yet
+		if (pairCount === 0) {
+			return () => 1;
+		}
+
+		meanOffset /= pairCount;
+		meanAmplitude /= pairCount;
 
 		return (depositTime: number) => meanAmplitude / depositTime + meanOffset;
 	}
