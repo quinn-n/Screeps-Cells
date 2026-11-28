@@ -58,7 +58,7 @@ export default class HarvesterAllocator extends BaseAllocator {
 		const unusedCreeps = _.filter(
 			getCreepsByRole(ROLE_WORKER_CREEP),
 			(creep: WorkerCreep) => {
-				return creep.targetTask === undefined;
+				return creep.memory.targetTask === undefined;
 			},
 		) as WorkerCreep[];
 
@@ -81,7 +81,7 @@ export default class HarvesterAllocator extends BaseAllocator {
 				break;
 			}
 			creep.memory.targetSource = source.id;
-			creep.targetTask = WORKER_TASK_HARVESTING;
+			creep.memory.targetTask = WORKER_TASK_HARVESTING;
 			capacityAdded += extractionRate;
 		}
 
@@ -272,7 +272,7 @@ export default class HarvesterAllocator extends BaseAllocator {
 			}
 			console.log(`Removing creep ${creep.name} from source ${source.id}`);
 			creep.memory.targetSource = undefined;
-			creep.targetTask = undefined;
+			creep.memory.targetTask = undefined;
 			capacityRemoved += extractionRate;
 		}
 	}

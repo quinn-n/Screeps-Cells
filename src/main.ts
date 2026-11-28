@@ -71,7 +71,7 @@ function allocateCreeps() {
 				);
 
 				for (const creep of localWorkCreeps) {
-					creep.targetTask = undefined;
+					creep.memory.targetTask = undefined;
 				}
 				harvesterAllocator.allocateCreeps(baseRoom, harvestRatio);
 			}

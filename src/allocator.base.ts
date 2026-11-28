@@ -60,7 +60,7 @@ export default class BaseAllocator {
 
 		return _.filter(workerCreeps, (creep: WorkerCreep) => {
 			const hasMatchingTargetTask =
-				targetTask === undefined || creep.targetTask === targetTask;
+				targetTask === undefined || creep.memory.targetTask === targetTask;
 
 			return creep.memory.targetSource === source.id && hasMatchingTargetTask;
 		});
