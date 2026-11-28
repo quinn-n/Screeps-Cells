@@ -1,5 +1,5 @@
 import _ from "lodash";
-import { getCreepsByRole } from "./creep";
+import { getCreepsByRole } from "./creep.base";
 import { ROLE_WORKER_CREEP, type WorkerCreepTask } from "./creep.types";
 import type { WorkerCreep } from "./creep.worker";
 import { mean } from "./misc";

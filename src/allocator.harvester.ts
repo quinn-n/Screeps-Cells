@@ -1,7 +1,6 @@
 import _ from "lodash";
 import BaseAllocator from "./allocator.base";
-import { getCreepsByRole } from "./creep";
-import { generateCreepName } from "./creep.base";
+import { generateCreepName, getCreepsByRole } from "./creep.base";
 import { ROLE_WORKER_CREEP, WORKER_TASK_HARVESTING } from "./creep.types";
 import type { WorkerCreep } from "./creep.worker";
 import { roundToPowerOfTwo } from "./misc";

@@ -1,4 +1,5 @@
-import type { BaseCreepMemory, CreepTask } from "./creep.types";
+import _ from "lodash";
+import type { BaseCreepMemory, CreepTask, CreepType } from "./creep.types";
 import { BaseRoom } from "./room";
 
 export abstract class BaseCreep extends Creep {
@@ -24,6 +25,13 @@ export abstract class BaseCreep extends Creep {
 
 export function generateCreepName(baseName: string) {
 	return `${baseName}-${Game.time}`;
+}
+
+export function getCreepsByRole(role: CreepType): BaseCreep[] {
+	return _.filter(
+		Game.creeps,
+		(creep: Creep) => (creep as BaseCreep).memory.role === role,
+	) as BaseCreep[];
 }
 
 export default { BaseCreep };

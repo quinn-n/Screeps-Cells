@@ -1,10 +1,4 @@
-import _ from "lodash";
-import type { BaseCreep } from "./creep.base";
-import {
-	type BaseCreepMemory,
-	type CreepType,
-	ROLE_WORKER_CREEP,
-} from "./creep.types";
+import { type BaseCreepMemory, ROLE_WORKER_CREEP } from "./creep.types";
 import { WorkerCreep } from "./creep.worker";
 
 /**
@@ -20,11 +14,4 @@ export function createCreepInstance(creep: Creep) {
 		default:
 			throw new Error(`Unknown creep role: ${memory.role}`);
 	}
-}
-
-export function getCreepsByRole(role: CreepType): BaseCreep[] {
-	return _.filter(
-		Game.creeps,
-		(creep: Creep) => (creep as BaseCreep).memory.role === role,
-	) as BaseCreep[];
 }
