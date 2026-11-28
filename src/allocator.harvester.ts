@@ -34,7 +34,8 @@ export default class HarvesterAllocator extends BaseAllocator {
 			// to allow for harvesters to be reused for other tasks when storage is full.
 			const energyToHarvest = source.energyCapacity * harvestRatio;
 			this.removeExcessHarvesters(source, energyToHarvest);
-			success ||= this.addRequiredHarvesters(source, energyToHarvest);
+			// Don't use ||= here: it would skip every source after the first success
+			success = this.addRequiredHarvesters(source, energyToHarvest) || success;
 		}
 		return success;
 	}
