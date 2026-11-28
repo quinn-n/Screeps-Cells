@@ -29,14 +29,14 @@ function tickRooms() {
 }
 
 function tickCreeps() {
-	for (const creep of Object.values(Game.creeps).map((creep) =>
-		createCreepInstance(creep),
-	)) {
+	for (const creep of Object.values(Game.creeps)) {
+		// Check before instantiating: a creep queued by spawnCreep this tick is a placeholder
+		// without an id, so wrapping it in a BaseCreep throws "This creep doesn't exist yet"
 		if (creep.spawning) {
 			continue;
 		}
 
-		creep.tick();
+		createCreepInstance(creep).tick();
 	}
 }
 
