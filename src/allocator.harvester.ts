@@ -174,7 +174,7 @@ export default class HarvesterAllocator extends BaseAllocator {
 		// Get max possible work segments for a maximum cost creep
 		// cost of work segments + cost of move segments * work to move ratio
 		const maxWorkSegmentsForCostLimit = Math.floor(
-			source.room.energyCapacityAvailable /
+			this.getHarvesterEnergyBudget(source.room) /
 				(BODYPART_COST[WORK] +
 					BODYPART_COST[CARRY] +
 					BODYPART_COST[MOVE] * cappedMoveRatio),
@@ -199,6 +199,28 @@ export default class HarvesterAllocator extends BaseAllocator {
 		}
 
 		return body;
+	}
+
+	/**
+	 * Energy a new harvester may cost.
+	 * Normally the room's full capacity, but if the room has no harvesters left the extensions
+	 * won't refill, so cap it at what the spawn can regenerate on its own to avoid a deadlock.
+	 */
+	private getHarvesterEnergyBudget(room: Room) {
+		const hasHarvesters = (
+			getCreepsByRole(ROLE_WORKER_CREEP) as WorkerCreep[]
+		).some(
+			(creep) =>
+				creep.room.name === room.name &&
+				creep.memory.targetTask === WORKER_TASK_HARVESTING,
+		);
+		if (hasHarvesters) {
+			return room.energyCapacityAvailable;
+		}
+		return Math.max(
+			room.energyAvailable,
+			Math.min(SPAWN_ENERGY_CAPACITY, room.energyCapacityAvailable),
+		);
 	}
 
 	/**
