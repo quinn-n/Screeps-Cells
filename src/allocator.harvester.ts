@@ -6,6 +6,9 @@ import type { WorkerCreep } from "./creep.worker";
 import { roundToPowerOfTwo } from "./misc";
 import { BaseRoom } from "./room";
 
+/** Tolerance for floating point error when comparing slot usage */
+const SLOT_EPSILON = 1e-6;
+
 export default class HarvesterAllocator extends BaseAllocator {
 	public tick() {
 		for (const room of Object.values(Game.rooms)) {
@@ -71,19 +74,32 @@ export default class HarvesterAllocator extends BaseAllocator {
 			);
 		});
 
+		// Only as many creeps as can fit around the source at once, accounting for
+		// the share of their time they spend away depositing
+		const totalSlots = this.getHarvestingSlots(source);
+		let usedSlots = this.getUsedHarvestingSlots(source, WORKER_TASK_HARVESTING);
+
 		// Add unused creeps from largest to smallest until we reach the needed capacity
 		let capacityAdded = 0;
 		for (const creep of unusedCreeps) {
+			if (capacityAdded >= neededCapacity) {
+				break;
+			}
+			const occupancy = this.getSlotOccupancy(
+				source,
+				this.getExtractionTime(creep),
+			);
+			if (usedSlots + occupancy > totalSlots + SLOT_EPSILON) {
+				continue;
+			}
 			const extractionRate = this.calculateTotalExtractionPerCycle(
 				source,
 				creep,
 			);
-			if (capacityAdded >= neededCapacity) {
-				break;
-			}
 			creep.memory.targetSource = source.id;
 			creep.memory.targetTask = WORKER_TASK_HARVESTING;
 			capacityAdded += extractionRate;
+			usedSlots += occupancy;
 		}
 
 		// If we still need more capacity, spawn new creeps
@@ -108,6 +124,16 @@ export default class HarvesterAllocator extends BaseAllocator {
 			console.log(
 				`Couldn't generate a harvester body for source ${source.id}; not queueing a harvester.`,
 			);
+			return currentEstimate + capacityAdded > 0;
+		}
+
+		const newOccupancy = this.getSlotOccupancy(
+			source,
+			this.getExtractionTimeForBody(harvesterBody),
+		);
+		if (usedSlots + newOccupancy > totalSlots + SLOT_EPSILON) {
+			// The source is as busy as it can get; more creeps would only wait for a free tile.
+			// Not a failure as long as something is harvesting it.
 			return currentEstimate + capacityAdded > 0;
 		}
 
@@ -305,6 +331,8 @@ export default class HarvesterAllocator extends BaseAllocator {
 	 * @param minEnergy (number) The minimum energy to harvest from the source
 	 */
 	protected removeExcessHarvesters(source: Source, minEnergy: number) {
+		this.removeHarvestersOverSlotLimit(source);
+
 		const currentEstimate = this.getEstimatedSourceExtractionPerCycle(
 			source,
 			WORKER_TASK_HARVESTING,
@@ -334,6 +362,44 @@ export default class HarvesterAllocator extends BaseAllocator {
 			creep.memory.targetSource = undefined;
 			creep.memory.targetTask = undefined;
 			capacityRemoved += extractionRate;
+		}
+	}
+
+	/**
+	 * Removes harvesters, starting with the smallest, until the source's
+	 * harvesting slots can hold all of them.
+	 * Every harvester occupies a slot for roughly the same share of its time,
+	 * so keeping the biggest ones keeps the most energy per slot.
+	 * @param source (Source) The source to remove harvesters from
+	 */
+	protected removeHarvestersOverSlotLimit(source: Source) {
+		const totalSlots = this.getHarvestingSlots(source);
+		let usedSlots = this.getUsedHarvestingSlots(source, WORKER_TASK_HARVESTING);
+		if (usedSlots <= totalSlots + SLOT_EPSILON) {
+			return;
+		}
+
+		const currentCreeps = this.getAssignedCreeps(
+			source,
+			WORKER_TASK_HARVESTING,
+		);
+		// Sort creeps by extraction rate from least to greatest
+		currentCreeps.sort(
+			(a, b) =>
+				this.calculateTotalExtractionPerCycle(source, a) -
+				this.calculateTotalExtractionPerCycle(source, b),
+		);
+
+		for (const creep of currentCreeps) {
+			if (usedSlots <= totalSlots + SLOT_EPSILON) {
+				break;
+			}
+			console.log(
+				`Removing creep ${creep.name} from source ${source.id}: not enough room around the source`,
+			);
+			usedSlots -= this.getSlotOccupancy(source, this.getExtractionTime(creep));
+			creep.memory.targetSource = undefined;
+			creep.memory.targetTask = undefined;
 		}
 	}
 }

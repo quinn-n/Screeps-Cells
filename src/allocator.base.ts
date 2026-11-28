@@ -160,6 +160,88 @@ export default class BaseAllocator {
 	}
 
 	/**
+	 * Calculate the time a creep with the given (unboosted) body takes to fill its storage from a source
+	 */
+	public getExtractionTimeForBody(body: BodyPartConstant[]) {
+		const workSegments = body.filter((part) => part === WORK).length;
+		const storageCapacity =
+			body.filter((part) => part === CARRY).length * CARRY_CAPACITY;
+		return storageCapacity / (workSegments * HARVEST_POWER);
+	}
+
+	/**
+	 * Count the tiles next to a source that a creep can stand on to harvest it
+	 */
+	public getHarvestingSlots(source: Source) {
+		const terrain = source.room.getTerrain();
+		const { x, y } = source.pos;
+		const top = Math.max(y - 1, 0);
+		const left = Math.max(x - 1, 0);
+		const bottom = Math.min(y + 1, 49);
+		const right = Math.min(x + 1, 49);
+
+		// Structures that creeps can't walk through also block a slot
+		const blocked = new Set<string>();
+		for (const { x: sx, y: sy, structure } of source.room.lookForAtArea(
+			LOOK_STRUCTURES,
+			top,
+			left,
+			bottom,
+			right,
+			true,
+		)) {
+			const isObstacle =
+				(OBSTACLE_OBJECT_TYPES as string[]).includes(structure.structureType) ||
+				(structure.structureType === STRUCTURE_RAMPART &&
+					!(structure as StructureRampart).my &&
+					!(structure as StructureRampart).isPublic);
+			if (isObstacle) {
+				blocked.add(`${sx},${sy}`);
+			}
+		}
+
+		let slots = 0;
+		for (let tx = left; tx <= right; tx++) {
+			for (let ty = top; ty <= bottom; ty++) {
+				if (tx === x && ty === y) {
+					continue;
+				}
+				if (terrain.get(tx, ty) === TERRAIN_MASK_WALL) {
+					continue;
+				}
+				if (blocked.has(`${tx},${ty}`)) {
+					continue;
+				}
+				slots++;
+			}
+		}
+		return slots;
+	}
+
+	/**
+	 * Fraction of its time a harvester spends standing at the source, from 0 to 1.
+	 * The rest of the time it's away depositing, leaving its slot free for another creep.
+	 * @param extractionTime (number) Ticks the creep takes to fill up at the source
+	 */
+	public getSlotOccupancy(source: Source, extractionTime: number) {
+		return (
+			extractionTime / (extractionTime + this.getAverageDepositTime(source))
+		);
+	}
+
+	/**
+	 * Sum of the slot occupancy of every harvester assigned to a source.
+	 * Must not exceed getHarvestingSlots(), otherwise creeps queue up waiting for a free tile.
+	 */
+	public getUsedHarvestingSlots(source: Source, task?: WorkerCreepTask) {
+		return _.sum(
+			this.getAssignedCreeps(source, task).map((creep) =>
+				this.getSlotOccupancy(source, this.getExtractionTime(creep)),
+			),
+		);
+	}
+
+	/**
 	 * Add a new collection time to the room's history.
 	 * If the history is longer than HISTORY_LENGTH, remove the oldest entries.
 	 * @param room (BaseRoom) The room to add a collection time for
