@@ -265,15 +265,17 @@ export default class HarvesterAllocator extends BaseAllocator {
 			const ratio = sourceDepositTimes[i].moveRatio;
 			const nextRatio = sourceDepositTimes[i + 1].moveRatio;
 
-			// Records with the same ratio don't describe the curve's shape (and would divide by zero)
-			if (nextRatio === ratio) {
+			// Records with the same ratio don't describe how time changes with the ratio,
+			// and records with the same time would divide by zero
+			if (nextRatio === ratio || nextTime === time) {
 				continue;
 			}
 
 			// This is a linear approximation of the curve. With enough data points, this should be good enough
-			// See notebook for math behind these calculations
-			const offset =
-				(nextRatio * nextTime - ratio * time) / (nextRatio - ratio);
+			// Solving ratio = n / time + offset for two points:
+			//   ratio * time = n + offset * time
+			//   => offset = (r2*t2 - r1*t1) / (t2 - t1), n = t1 * (r1 - offset)
+			const offset = (nextRatio * nextTime - ratio * time) / (nextTime - time);
 			const amplitude = time * (ratio - offset);
 
 			if (!Number.isFinite(offset) || !Number.isFinite(amplitude)) {
