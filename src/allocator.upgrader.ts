@@ -43,6 +43,11 @@ export default class UpgraderAllocator extends BaseAllocator {
 			energyExpenditureNeeded,
 		);
 
+		// An empty body can never spawn and would block the queue forever
+		if (upgraderBody.length === 0) {
+			return;
+		}
+
 		const name = generateCreepName(ROLE_WORKER_CREEP);
 		room.addCreepToSpawnQueue(ROLE_WORKER_CREEP, upgraderBody, name, {
 			memory: {
