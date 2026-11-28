@@ -254,7 +254,10 @@ export default class HarvesterAllocator extends BaseAllocator {
 			WORKER_TASK_HARVESTING,
 		);
 		const excessCapacity = currentEstimate - minEnergy;
-		const currentCreeps = this.getAssignedCreeps(source);
+		const currentCreeps = this.getAssignedCreeps(
+			source,
+			WORKER_TASK_HARVESTING,
+		);
 		// Sort creeps by extraction rate from greatest to least
 		currentCreeps.sort(
 			(a, b) =>
