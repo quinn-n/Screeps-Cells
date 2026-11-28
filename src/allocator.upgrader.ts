@@ -1,9 +1,9 @@
 import _ from "lodash";
 import BaseAllocator from "./allocator.base";
-import { ROLE_WORKER_CREEP, WORKER_TASK_UPGRADING } from "./creep.types";
-import type { BaseRoom } from "./room";
 import { generateCreepName } from "./creep.base";
+import { ROLE_WORKER_CREEP, WORKER_TASK_UPGRADING } from "./creep.types";
 import { mean } from "./misc";
+import type { BaseRoom } from "./room";
 
 export default class UpgraderAllocator extends BaseAllocator {
 	/**

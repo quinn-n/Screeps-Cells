@@ -1,6 +1,5 @@
-import _ from "lodash";
-import type { BaseCreep } from "./creep.base";
 import BaseAllocator from "./allocator.base";
+import type { BaseCreep } from "./creep.base";
 
 /**
  * Add a new deposit time to the source's history.

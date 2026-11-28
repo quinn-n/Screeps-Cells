@@ -1,6 +1,6 @@
 import _ from "lodash";
 import type { BaseCreep } from "./creep.base";
-import type { CreepMemoryMap, CreepType } from "./creep.types";
+import type { BaseCreepMemory, CreepMemoryMap, CreepType } from "./creep.types";
 import type { Ticker } from "./ticker";
 import type { StorageStructure } from "./types";
 
@@ -207,14 +207,15 @@ export class BaseRoom extends Room implements Ticker {
 
 	public getCreeps(role?: CreepType) {
 		return this.find(FIND_MY_CREEPS, {
-			filter: (creep: BaseCreep) => {
-				if (creep.memory.home !== this.name) {
+			filter: (creep: Creep): creep is BaseCreep => {
+				const memory = creep.memory as BaseCreepMemory;
+				if (memory.home !== this.name) {
 					return false;
 				}
 				if (!role) {
 					return true;
 				}
-				return creep.memory.role === role;
+				return memory.role === role;
 			},
 		});
 	}

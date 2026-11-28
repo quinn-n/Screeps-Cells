@@ -1,4 +1,4 @@
-import _ from "lodash";
+import { addSourceDepositTime } from "./allocator";
 import { BaseCreep } from "./creep.base";
 import {
 	WORKER_TASK_DEPOSITING,
@@ -7,7 +7,6 @@ import {
 	type WorkerCreepMemory,
 } from "./creep.types";
 import { BaseRoom } from "./room";
-import { addSourceDepositTime } from "./allocator";
 
 export class WorkerCreep extends BaseCreep {
 	public static fromCreep(creep: Creep) {

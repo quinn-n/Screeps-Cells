@@ -4,11 +4,6 @@ import { BaseRoom } from "./room";
 export abstract class BaseCreep extends Creep {
 	public abstract tick(): void;
 
-	private park() {
-		// TODO: Rooms should auto-generate parking spots
-		this.moveTo(new RoomPosition(25, 25, this.memory.home));
-	}
-
 	public get targetTask() {
 		return this.memory.targetTask;
 	}

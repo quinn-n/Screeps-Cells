@@ -1,12 +1,11 @@
 import _ from "lodash";
+import HarvesterAllocator from "./allocator.harvester";
+import UpgraderAllocator from "./allocator.upgrader";
 import cleanup from "./cleanup";
 import { createCreepInstance, getCreepsByRole } from "./creep";
-import pixelGenerator from "./pixel.generator";
-import { BaseRoom } from "./room";
-import UpgraderAllocator from "./allocator.upgrader";
 import { ROLE_WORKER_CREEP } from "./creep.types";
 import type { WorkerCreep } from "./creep.worker";
-import HarvesterAllocator from "./allocator.harvester";
+import { BaseRoom } from "./room";
 
 function loop() {
 	cleanup.run();

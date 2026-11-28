@@ -1,11 +1,10 @@
-import { ROLE_WORKER_CREEP, type WorkerCreepTask } from "./creep.types";
-import type { BaseRoom } from "./room";
-
 import _ from "lodash";
-import type { RoomID } from "./types";
+import { getCreepsByRole } from "./creep";
+import { ROLE_WORKER_CREEP, type WorkerCreepTask } from "./creep.types";
 import type { WorkerCreep } from "./creep.worker";
 import { mean } from "./misc";
-import { getCreepsByRole } from "./creep";
+import type { BaseRoom } from "./room";
+import type { RoomID } from "./types";
 
 interface DepositRecord {
 	time: number;

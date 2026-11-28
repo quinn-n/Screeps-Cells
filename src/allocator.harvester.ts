@@ -1,11 +1,11 @@
 import _ from "lodash";
 import BaseAllocator from "./allocator.base";
+import { getCreepsByRole } from "./creep";
 import { generateCreepName } from "./creep.base";
 import { ROLE_WORKER_CREEP, WORKER_TASK_HARVESTING } from "./creep.types";
 import type { WorkerCreep } from "./creep.worker";
-import { BaseRoom } from "./room";
 import { roundToPowerOfTwo } from "./misc";
-import { getCreepsByRole } from "./creep";
+import { BaseRoom } from "./room";
 
 export default class HarvesterAllocator extends BaseAllocator {
 	public tick() {
