@@ -8,6 +8,12 @@ import {
 } from "./creep.types";
 import { BaseRoom } from "./room";
 
+/**
+ * Range from a source at which a returning harvester counts as back.
+ * Creeps waiting for a free tile mill around just outside the source.
+ */
+const RETURN_TRIP_RANGE = 2;
+
 export class WorkerCreep extends BaseCreep {
 	public static fromCreep(creep: Creep) {
 		return new WorkerCreep(creep.id);
@@ -136,12 +142,20 @@ export class WorkerCreep extends BaseCreep {
 	}
 
 	/**
-	 * Once the creep is back next to its source after depositing,
+	 * Once the creep is back near its source after depositing,
 	 * record how long it spent away (depositing plus the walk back).
+	 *
+	 * The clock stops on reaching RETURN_TRIP_RANGE rather than a free tile next to the source:
+	 * time spent queueing for a tile would otherwise count as time away, making each creep look
+	 * like it needs the source less, letting the allocator add more creeps and crowd it further.
 	 */
 	private _recordReturnTrip(source: Source) {
 		const returningTo = this.memory.returningTo;
-		if (returningTo === undefined || !this.pos.isNearTo(source)) {
+		if (returningTo === undefined) {
+			return;
+		}
+		const range = this.pos.getRangeTo(source);
+		if (range > RETURN_TRIP_RANGE) {
 			return;
 		}
 		this.memory.returningTo = undefined;
@@ -149,7 +163,13 @@ export class WorkerCreep extends BaseCreep {
 		if (returningTo !== source.id) {
 			return;
 		}
-		addSourceDepositTime(source.id, this, Game.time - this.startTime);
+		// Estimate the last few steps to a tile next to the source at one tile per tick
+		const remainingSteps = range - 1;
+		addSourceDepositTime(
+			source.id,
+			this,
+			Game.time - this.startTime + remainingSteps,
+		);
 	}
 
 	/**
