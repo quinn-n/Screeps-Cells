@@ -134,28 +134,28 @@ Delegate context-heavy or specialized work to keep the main session focused. Rev
 - Steam server scripts dir: `~/.var/app/com.valvesoftware.Steam/.config/Screeps/scripts/127_0_0_1___21025/`
 - Live branch: `cells-dist` (folder `../cells-dist`)
 - Local SS3 server name: `private` (host `127.0.0.1:21025`; the entry lives in `~/.config/screeps/config.yaml`)
-- Server CLI port (assumed 21026, confirmed: <fill in at /setup P6>; add a disposable server's port before the semicolon as `, <port>`: the guard hook blocks every number there)
-- Mods: screepsmod-auth <unprobed>; admin-utils `/stats` <unprobed>
+- Server CLI port (assumed 21026, confirmed: no, unknown for this Steam-hosted server, so the assumed port stays blocked; add a disposable server's port before the semicolon as `, <port>`: the guard hook and the wrapper block every number there)
+- Mods (probed at `/setup`, 2026-11-28): screepsmod-auth absent (`/api/authmod` returns 404; `/api/version` reports `useNativeAuth: true` and no `packageVersion`); admin-utils `/stats` unprobed. The wrapper probe stops at `unusable / no-credentials`, so every token-auth subcommand (`branches`, `code-get`, `verify`, `memory-get`, `upload`, `session`) and the `steam-local` server-test pass are unavailable until you install screepsmod-auth and add SS3 credentials yourself
 - Server-test targets (`<name>: server=<SS3 server name> branch=<scratch branch> isolation=<shared-colony|disposable|isolated-user>`; the default target is `steam-local`):
   - `steam-local: server=private branch=cells-test isolation=shared-colony` (tier cap `ticked-clean`; the scratch code runs against your real colony)
   - `# lab: server=<SS3 name of a throwaway server you run yourself> branch=cells-test isolation=disposable` (commented example, inactive; tier cap `outcome-asserted`. Start it yourself with screeps-launcher/Docker or `npx screeps` on this machine (the wrapper sends credentials over plain http only to a loopback host, 127.0.0.0/8, ::1 or localhost; a remote server needs an https `secure: true` SS3 entry), add its SS3 entry, add its server-CLI port number to the line above, then delete the leading `# `. The studio probes it but never installs, starts, stops or resets it.)
 - Default ticks per server-test pass (N): 20
 - Observation timeout: (N × the probe's `tickMs`) + 120 s, capped at 600 s
 - Execution evidence: the `user:<id>/cpu` channel if the server offers it; heartbeat Memory path: <none — set one (passed to `session --heartbeat`) if the bot writes `Game.time` to Memory each tick>
-- ES target: ES2022 (template default, provisional; P1 evidence: <none yet>)
-- Steam subfolder premise: unverified
+- ES target: ES2022 (P1 evidence, 2026-11-28: `/api/version` has no `packageVersion`; the human ran `typeof Object.groupBy` in the game console and got `'function'`)
+- Steam subfolder premise: verified 2026-11-29, human visual check (`.worktrees/probe/zz_probe.js` created in the main checkout did not appear as a module of the `Screeps-Cells` branch in the client's script editor; the wrapper's `code-get` was unavailable: no credentials, no screepsmod-auth)
   - `/setup` P2 replaces the value above with `verified <date>, <method>` or `refuted`. `/features` requires it verified before creating worktrees inside the repo.
-- Deletion propagation: <unknown until /setup P2>
-- Worktree root: `.worktrees/` (only once the subfolder premise is verified; until then `/setup` uses `${XDG_DATA_HOME:-$HOME/.local/share}/screeps-bot-studio/worktrees/`)
+- Deletion propagation: unverified (the root-file check needs `code-get` or a human check in the client; not run at `/setup`)
+- Worktree root: `.worktrees/` (the subfolder premise is verified; the `/setup` worktree itself was created earlier under `${XDG_DATA_HOME:-$HOME/.local/share}/screeps-bot-studio/worktrees/`)
 - Cycle gate (D1): Biome `noImportCycles` (`ignoreTypes: true`) + strict-`require` smoke harness + cycle canary
-- madge devDependency (O6): remove (default; asked at `/setup`)
-- Headless sim (O7): off (`/setup --with-sim` turns it on; then record the isolated-vm and engine versions here)
+- madge devDependency (O6): removed at `/setup`
+- Headless sim (O7): off (`/setup` ran without `--with-sim`; `/setup --with-sim` turns it on, then record the isolated-vm and engine versions here)
 - Error isolation (O1): <undecided — default proposal: per-room/per-creep try/catch with an end-of-loop aggregate rethrow; decided at the first design that touches `src/main.ts`>
 - Engine-object architecture (O3): C, constrained subclassing (the current code); reviewers recommend A (prototype extension); a migration is a planned feature
 - Build (O2): multi-file `tsc` into `dist/` (esbuild single bundle + ErrorMapper is the upgrade path if the module count grows)
-- Deploy mode (O4): API upload when credentials exist (default), else file-drop into `../cells-dist`
-- CI action pinning (O5): major tags + Dependabot (default; SHA pins or `.github/workflows/actions.lock` are the hardened option)
+- Deploy mode (O4): file-drop only into `../cells-dist` (`npm run deploy:local`, chosen at `/setup`; API upload is unused, and the server has no screepsmod-auth anyway)
+- CI action pinning (O5): major tags + Dependabot (chosen at `/setup`; Dependabot holds lodash at 3.10.1, ignores `@types/node` and `@types/lodash` majors, groups vitest with `@vitest/coverage-v8`, and waits 7 days to match `min-release-age`; SHA pins or `.github/workflows/actions.lock` are the hardened option)
 - Official MMO: out of scope; human-only via `/deploy --official`; official SS3 server name: <fill in if ever used>; limited token (code POST plus branches/code GET) kept in `~/.config/screeps/config.yaml`
-- Base branch: `master` (confirm at `/setup`)
-- GitHub remote: <recorded by /setup>
+- Base branch: `master` (confirmed at `/setup`; `studio/setup` itself branches from `Class-Refactor-Claude-Assisted` at `c9bdd41`)
+- GitHub remote: `origin` → `github.com:quinn-n/Screeps-Cells` (SSH)
 - Stacked-PR threshold: 400 changed lines (excluding lockfiles, snapshots and `test/fixtures/**`); set `never` to always open one PR
