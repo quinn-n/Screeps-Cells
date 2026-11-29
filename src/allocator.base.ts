@@ -1,6 +1,10 @@
 import _ from "lodash";
 import { getCreepsByRole } from "./creep.base";
-import { ROLE_WORKER_CREEP, type WorkerCreepTask } from "./creep.types";
+import {
+	ROLE_WORKER_CREEP,
+	type WorkerCreepMemory,
+	type WorkerCreepTask,
+} from "./creep.types";
 import type { WorkerCreep } from "./creep.worker";
 import { mean } from "./misc";
 import type { BaseRoom } from "./room";
@@ -31,6 +35,41 @@ interface AllocatorMemory {
 	 */
 	_sourceDepositTimes: Record<Id<Source>, DepositRecord[]>;
 	_collectionTimes: Record<RoomID, number[]>;
+}
+
+/**
+ * What differs between the allocators that size creeps for one energy-spending worker task
+ * (building, repairing): everything else about allocating them is shared in BaseAllocator.
+ */
+export interface WorkTaskSpec {
+	task: WorkerCreepTask;
+	/** Most creeps on the task in a room at once, including one in the spawn queue */
+	maxCreeps: number;
+	/** Energy a creep spends on the task per WORK part per tick */
+	energyPerWorkPerTick: number;
+	/** The repeating unit of the task's creep body */
+	segment: readonly BodyPartConstant[];
+	/** Memory field holding the creep's current target, cleared when it is pulled onto the task */
+	targetKey: "targetConstructionSite" | "targetRepairStructure";
+	/** Log wording: "construction" in "from construction" */
+	activity: string;
+	/** Log wording: "constructors" in "over the cap of 3 constructors" */
+	creepNounPlural: string;
+	/** Log wording: "build" in "nothing left to build" */
+	verb: string;
+}
+
+/**
+ * A worker's memory as it may really be: raw `Game.creeps` objects carry whatever an older branch
+ * or the spawn queue wrote, so every worker field is treated as possibly missing.
+ */
+export function workerMemory(creep: Creep): Partial<WorkerCreepMemory> {
+	return creep.memory as Partial<WorkerCreepMemory>;
+}
+
+/** Energy cost of a body, from BODYPART_COST. */
+export function bodyCost(body: readonly BodyPartConstant[]): number {
+	return _.sum(body.map((part) => BODYPART_COST[part]));
 }
 
 export default class BaseAllocator {
@@ -269,6 +308,137 @@ export default class BaseAllocator {
 		) {
 			this.memory._collectionTimes[room.name].pop();
 		}
+	}
+
+	/**
+	 * Average energy per tick a creep with the given (unboosted) parts puts into a work task,
+	 * including the time spent collecting energy and walking back to the target.
+	 * @param workParts (number) Number of WORK parts
+	 * @param capacity (number) Energy the creep can carry
+	 */
+	protected getWorkRateForParts(
+		spec: WorkTaskSpec,
+		room: Room,
+		workParts: number,
+		capacity: number,
+	) {
+		if (workParts === 0 || capacity === 0) {
+			return 0;
+		}
+		const workTime = capacity / (workParts * spec.energyPerWorkPerTick);
+		return capacity / (workTime + this.getAverageCollectionTime(room));
+	}
+
+	/**
+	 * Generates a body of repeated spec.segment that can work at `rate` energy per tick on average.
+	 * Capped by MAX_CREEP_SIZE and the room's energy capacity.
+	 * @param rate (number) Energy per tick of work needed
+	 * @param segmentRate (number) The rate one segment provides
+	 */
+	protected generateSegmentBody(
+		spec: WorkTaskSpec,
+		room: Room,
+		rate: number,
+		segmentRate: number,
+	) {
+		const segmentsNeeded = Math.ceil(rate / segmentRate);
+
+		const maxSegmentsForSizeLimit = Math.floor(
+			MAX_CREEP_SIZE / spec.segment.length,
+		);
+		const maxSegmentsForEnergyLimit = Math.floor(
+			room.energyCapacityAvailable / bodyCost(spec.segment),
+		);
+
+		const nSegments = Math.min(
+			segmentsNeeded,
+			maxSegmentsForSizeLimit,
+			maxSegmentsForEnergyLimit,
+		);
+
+		const body: BodyPartConstant[] = [];
+		for (let i = 0; i < nSegments; i++) {
+			body.push(...spec.segment);
+		}
+		return body;
+	}
+
+	/**
+	 * Park the smallest of `creeps` (all on the task, in the room) until it's within spec.maxCreeps,
+	 * so rooms that already have too many shed them instead of waiting for them to die.
+	 * Sorts `creeps` in place, largest first.
+	 * @param queuedCount (number) Creeps waiting in the spawn queue, which count toward the cap
+	 * @returns The creeps left on the task
+	 */
+	protected releaseOverCap<T extends Creep>(
+		spec: WorkTaskSpec,
+		room: Room,
+		creeps: T[],
+		queuedCount: number,
+		rateOf: (creep: T) => number,
+	) {
+		// Largest first, so the smallest are the ones released
+		creeps.sort((a, b) => rateOf(b) - rateOf(a));
+		const maxCreeps = Math.max(spec.maxCreeps - queuedCount, 0);
+		for (const creep of creeps.slice(maxCreeps)) {
+			console.log(
+				`Releasing creep ${creep.name} from ${spec.activity} in room ${room.name}: over the cap of ${spec.maxCreeps} ${spec.creepNounPlural}`,
+			);
+			workerMemory(creep).targetTask = undefined;
+		}
+		return creeps.slice(0, maxCreeps);
+	}
+
+	/**
+	 * Park every one of `creeps` (all on the task, in the room) so other allocators can reuse them
+	 */
+	protected releaseAll(spec: WorkTaskSpec, room: Room, creeps: Creep[]) {
+		for (const creep of creeps) {
+			console.log(
+				`Releasing creep ${creep.name} from ${spec.activity} in room ${room.name}: nothing left to ${spec.verb}`,
+			);
+			workerMemory(creep).targetTask = undefined;
+		}
+	}
+
+	/**
+	 * Put parked creeps (free workers in the room with no target task) onto the task, largest
+	 * first so as few creeps as possible are taken away from other tasks, until the needed rate is
+	 * met or spec.maxCreeps is reached. Skips creeps that can't do the work (rate 0).
+	 * Sorts `parkedCreeps` in place.
+	 * @param neededRate (number) Energy per tick of work still needed
+	 * @param count (number) Creeps already on the task (live plus queued)
+	 * @returns The needed rate and creep count after pulling
+	 */
+	protected pullParkedCreeps<T extends Creep>(
+		spec: WorkTaskSpec,
+		room: Room,
+		parkedCreeps: T[],
+		rateOf: (creep: T) => number,
+		neededRate: number,
+		count: number,
+	) {
+		parkedCreeps.sort((a, b) => rateOf(b) - rateOf(a));
+
+		for (const creep of parkedCreeps) {
+			if (neededRate <= 0 || count >= spec.maxCreeps) {
+				break;
+			}
+			const rate = rateOf(creep);
+			if (rate === 0) {
+				continue;
+			}
+			console.log(
+				`Assigning parked creep ${creep.name} to ${spec.activity} in room ${room.name}`,
+			);
+			const memory = workerMemory(creep);
+			memory.targetTask = spec.task;
+			memory[spec.targetKey] = undefined;
+			memory.collectingSince = undefined;
+			neededRate -= rate;
+			count++;
+		}
+		return { neededRate, count };
 	}
 
 	public memory: AllocatorMemory;

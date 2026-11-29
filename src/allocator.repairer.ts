@@ -1,11 +1,11 @@
 import _ from "lodash";
-import BaseAllocator from "./allocator.base";
+import BaseAllocator, {
+	bodyCost,
+	type WorkTaskSpec,
+	workerMemory,
+} from "./allocator.base";
 import { generateCreepName, getCreepsByRole } from "./creep.base";
-import {
-	ROLE_WORKER_CREEP,
-	WORKER_TASK_REPAIRING,
-	type WorkerCreepMemory,
-} from "./creep.types";
+import { ROLE_WORKER_CREEP, WORKER_TASK_REPAIRING } from "./creep.types";
 import type { BaseRoom } from "./room";
 import {
 	getRepairCandidates,
@@ -16,18 +16,16 @@ import {
 	TARGET_REPAIR_TIME,
 } from "./room.repair";
 
-/**
- * A worker's memory as it may really be: raw `Game.creeps` objects carry whatever an older branch
- * or the spawn queue wrote, so every worker field is treated as possibly missing.
- */
-function workerMemory(creep: Creep): Partial<WorkerCreepMemory> {
-	return creep.memory as Partial<WorkerCreepMemory>;
-}
-
-/** Energy cost of a body, from BODYPART_COST. */
-function bodyCost(body: readonly BodyPartConstant[]): number {
-	return _.sum(body.map((part) => BODYPART_COST[part]));
-}
+const REPAIRER_SPEC: WorkTaskSpec = {
+	task: WORKER_TASK_REPAIRING,
+	maxCreeps: MAX_REPAIRERS_PER_ROOM,
+	energyPerWorkPerTick: REPAIR_ENERGY_PER_WORK,
+	segment: REPAIRER_SEGMENT,
+	targetKey: "targetRepairStructure",
+	activity: "repair",
+	creepNounPlural: "repairers",
+	verb: "repair",
+};
 
 export default class RepairerAllocator extends BaseAllocator {
 	/**
@@ -78,33 +76,17 @@ export default class RepairerAllocator extends BaseAllocator {
 			return;
 		}
 
-		// Parked creeps are free workers in this room with no target task
 		const parkedCreeps = this.getRoomWorkers(room).filter(
 			(creep) => workerMemory(creep).targetTask === undefined,
 		);
-		// Largest first, so as few creeps as possible are taken away from other tasks
-		parkedCreeps.sort(
-			(a, b) => this.getRepairRate(room, b) - this.getRepairRate(room, a),
-		);
-
-		for (const creep of parkedCreeps) {
-			if (neededRate <= 0 || repairerCount >= MAX_REPAIRERS_PER_ROOM) {
-				return;
-			}
-			const repairRate = this.getRepairRate(room, creep);
-			if (repairRate === 0) {
-				continue;
-			}
-			console.log(
-				`Assigning parked creep ${creep.name} to repair in room ${room.name}`,
-			);
-			const memory = workerMemory(creep);
-			memory.targetTask = WORKER_TASK_REPAIRING;
-			memory.targetRepairStructure = undefined;
-			memory.collectingSince = undefined;
-			neededRate -= repairRate;
-			repairerCount++;
-		}
+		({ neededRate, count: repairerCount } = this.pullParkedCreeps(
+			REPAIRER_SPEC,
+			room,
+			parkedCreeps,
+			(creep) => this.getRepairRate(room, creep),
+			neededRate,
+			repairerCount,
+		));
 
 		if (neededRate <= 0 || repairerCount >= MAX_REPAIRERS_PER_ROOM) {
 			return;
@@ -175,11 +157,7 @@ export default class RepairerAllocator extends BaseAllocator {
 		workParts: number,
 		capacity: number,
 	) {
-		if (workParts === 0 || capacity === 0) {
-			return 0;
-		}
-		const repairTime = capacity / (workParts * REPAIR_ENERGY_PER_WORK);
-		return capacity / (repairTime + this.getAverageCollectionTime(room));
+		return this.getWorkRateForParts(REPAIRER_SPEC, room, workParts, capacity);
 	}
 
 	/**
@@ -188,27 +166,12 @@ export default class RepairerAllocator extends BaseAllocator {
 	 * @param repairRate (number) Energy per tick of repair needed
 	 */
 	public generateRepairerBody(room: Room, repairRate: number) {
-		const segmentRate = this.getRepairRateForParts(room, 1, CARRY_CAPACITY);
-		const segmentsNeeded = Math.ceil(repairRate / segmentRate);
-
-		const maxSegmentsForSizeLimit = Math.floor(
-			MAX_CREEP_SIZE / REPAIRER_SEGMENT.length,
+		return this.generateSegmentBody(
+			REPAIRER_SPEC,
+			room,
+			repairRate,
+			this.getRepairRateForParts(room, 1, CARRY_CAPACITY),
 		);
-		const maxSegmentsForEnergyLimit = Math.floor(
-			room.energyCapacityAvailable / bodyCost(REPAIRER_SEGMENT),
-		);
-
-		const nSegments = Math.min(
-			segmentsNeeded,
-			maxSegmentsForSizeLimit,
-			maxSegmentsForEnergyLimit,
-		);
-
-		const body: BodyPartConstant[] = [];
-		for (let i = 0; i < nSegments; i++) {
-			body.push(...REPAIRER_SEGMENT);
-		}
-		return body;
 	}
 
 	/**
@@ -237,37 +200,19 @@ export default class RepairerAllocator extends BaseAllocator {
 		);
 	}
 
-	/**
-	 * Park the smallest repairers in the room until it's within MAX_REPAIRERS_PER_ROOM,
-	 * so rooms that already have too many shed them instead of waiting for them to die.
-	 * @param queuedCount (number) Repairers waiting in the spawn queue, which count toward the cap
-	 * @returns (Creep[]) The repairers left in the room
-	 */
+	/** Park the smallest repairers over the cap; see BaseAllocator.releaseOverCap. */
 	private releaseRepairersOverCap(room: Room, queuedCount: number) {
-		const repairers = this.getRepairers(room);
-		// Largest first, so the smallest are the ones released
-		repairers.sort(
-			(a, b) => this.getRepairRate(room, b) - this.getRepairRate(room, a),
+		return this.releaseOverCap(
+			REPAIRER_SPEC,
+			room,
+			this.getRepairers(room),
+			queuedCount,
+			(creep) => this.getRepairRate(room, creep),
 		);
-		const maxCreeps = Math.max(MAX_REPAIRERS_PER_ROOM - queuedCount, 0);
-		for (const creep of repairers.slice(maxCreeps)) {
-			console.log(
-				`Releasing creep ${creep.name} from repair in room ${room.name}: over the cap of ${MAX_REPAIRERS_PER_ROOM} repairers`,
-			);
-			workerMemory(creep).targetTask = undefined;
-		}
-		return repairers.slice(0, maxCreeps);
 	}
 
-	/**
-	 * Park every repairer in the room so other allocators can reuse them
-	 */
+	/** Park every repairer in the room; see BaseAllocator.releaseAll. */
 	private releaseRepairers(room: Room) {
-		for (const creep of this.getRepairers(room)) {
-			console.log(
-				`Releasing creep ${creep.name} from repair in room ${room.name}: nothing left to repair`,
-			);
-			workerMemory(creep).targetTask = undefined;
-		}
+		this.releaseAll(REPAIRER_SPEC, room, this.getRepairers(room));
 	}
 }
