@@ -40,19 +40,41 @@ Object.assign(globalThis, scopeFor(current));
 export interface InstallOptions {
 	/** Start a new runtime (fresh engine classes): a global reset. Re-import bot modules after it. */
 	reset?: boolean;
+	/**
+	 * Next tick on the same global: re-stub only the per-tick globals (TICK_GLOBALS) and leave the
+	 * classes, constants and `_` already installed. Cheap enough for long multi-tick loops. Requires
+	 * a full install earlier in the test (beforeEach does one); can't be combined with `reset`.
+	 */
+	tickOnly?: boolean;
 }
+
+/** The globals the engine rebuilds every tick; everything else lives as long as the global. */
+export const TICK_GLOBALS = [
+	"Game",
+	"Memory",
+	"RawMemory",
+	"PathFinder",
+	"console",
+] as const;
 
 /** Install one tick's world on globalThis (Vitest-stubbed, restored after the test). */
 export function installScreepsGlobals(
 	world: WorldFixture = {},
 	options: InstallOptions = {},
 ): ScreepsGlobals {
+	if (options.tickOnly && options.reset) {
+		throw new Error(
+			"installScreepsGlobals: tickOnly keeps the current global, so it can't be combined with reset",
+		);
+	}
 	if (options.reset) {
 		runtime = createRuntime();
 	}
 	current = createScreepsGlobals(world, runtime);
-	for (const [name, value] of Object.entries(scopeFor(current))) {
-		vi.stubGlobal(name, value);
+	const scope = scopeFor(current);
+	const names = options.tickOnly ? TICK_GLOBALS : Object.keys(scope);
+	for (const name of names) {
+		vi.stubGlobal(name, scope[name]);
 	}
 	return current;
 }

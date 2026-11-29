@@ -8,6 +8,7 @@ import {
 	type WorkerCreepMemory,
 } from "./creep.types";
 import { BaseRoom } from "./room";
+import { isWithdrawableStore } from "./room.energy";
 
 /**
  * Range from a source at which a returning harvester counts as back.
@@ -235,22 +236,7 @@ export class WorkerCreep extends BaseCreep {
 	 */
 	private _collectResource(resource: ResourceConstant) {
 		const storageStructures = this.room.find(FIND_STRUCTURES, {
-			filter: (structure) => {
-				const isRightType =
-					structure.structureType === STRUCTURE_STORAGE ||
-					structure.structureType === STRUCTURE_CONTAINER ||
-					structure.structureType === STRUCTURE_LINK;
-
-				if (!isRightType) {
-					return false;
-				}
-
-				if (structure.store[resource] === 0) {
-					return false;
-				}
-
-				return true;
-			},
+			filter: (s) => isWithdrawableStore(s, resource),
 		});
 
 		storageStructures.sort(

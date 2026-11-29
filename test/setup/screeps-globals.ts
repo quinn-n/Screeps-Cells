@@ -1033,6 +1033,66 @@ function makeRuntimeClasses(rt: { world: World }) {
 	class StructureContainer extends Structure {}
 	defineDataProps(StructureContainer.prototype, storeProp);
 
+	/** Engine decay countdown (structures.js): nextDecayTime, else decayTime, minus Game.time. */
+	const decayProp: Record<string, DataGetter> = {
+		ticksToDecay: (o) => {
+			const at = Number(o.nextDecayTime) || Number(o.decayTime);
+			return at ? at - rt.world.time : undefined;
+		},
+	};
+
+	/** Owner-walkable; others may walk it only when isPublic (engine movement.js). */
+	class StructureRampart extends OwnedStructure {}
+	defineDataProps(StructureRampart.prototype, {
+		...decayProp,
+		isPublic: (o) => Boolean(o.isPublic),
+	});
+	/** Record type "constructedWall": an unowned Structure, not an OwnedStructure. */
+	class StructureWall extends Structure {}
+	defineDataProps(StructureWall.prototype, {
+		ticksToLive: (o) => o.ticksToLive,
+	});
+	class StructureRoad extends Structure {}
+	defineDataProps(StructureRoad.prototype, decayProp);
+
+	class Mineral extends RoomObject {
+		declare id: string;
+
+		constructor(id: string) {
+			super(...positionOf(id));
+			this.id = id;
+		}
+	}
+	defineDataProps(Mineral.prototype, {
+		mineralType: (o) => o.mineralType,
+		mineralAmount: (o) => o.mineralAmount,
+		density: (o) => o.density,
+		// Like the engine: undefined while the mineral still has an amount (no regen scheduled).
+		ticksToRegeneration: (o) =>
+			o.nextRegenerationTime
+				? Number(o.nextRegenerationTime) - rt.world.time
+				: undefined,
+	});
+
+	/** A RoomObject, not a Structure: FIND_STRUCTURES / LOOK_STRUCTURES never return it. */
+	class ConstructionSite extends RoomObject {
+		declare id: string;
+
+		constructor(id: string) {
+			super(...positionOf(id));
+			this.id = id;
+		}
+	}
+	defineDataProps(ConstructionSite.prototype, {
+		my: (o) => o.user === rt.world.userId,
+		owner: (o) => ({
+			username: o.user === rt.world.userId ? rt.world.username : o.user,
+		}),
+		progress: (o) => o.progress,
+		progressTotal: (o) => o.progressTotal,
+		structureType: (o) => o.structureType,
+	});
+
 	class CostMatrix {
 		declare _bits: Uint8Array;
 
@@ -1070,6 +1130,11 @@ function makeRuntimeClasses(rt: { world: World }) {
 		container: StructureContainer,
 		tower: StructureTower,
 		link: StructureLink,
+		rampart: StructureRampart,
+		constructedWall: StructureWall,
+		road: StructureRoad,
+		mineral: Mineral,
+		constructionSite: ConstructionSite,
 	};
 
 	function instanceFor(record: ObjectRecord): object {
@@ -1107,6 +1172,11 @@ function makeRuntimeClasses(rt: { world: World }) {
 			StructureContainer,
 			StructureTower,
 			StructureLink,
+			StructureRampart,
+			StructureWall,
+			StructureRoad,
+			Mineral,
+			ConstructionSite,
 			CostMatrix,
 		},
 		instanceFor,
@@ -1234,11 +1304,18 @@ export function createScreepsGlobals(
 	const creeps: Record<string, unknown> = {};
 	const spawns: Record<string, unknown> = {};
 	const structures: Record<string, unknown> = {};
+	const constructionSites: Record<string, unknown> = {};
 	for (const record of world.records.values()) {
 		if (record.type === "creep" && record.user === world.userId) {
 			creeps[String(record.name)] = instanceFor(record);
 		} else if (record.type === "spawn" && record.user === world.userId) {
 			spawns[String(record.name)] = instanceFor(record);
+		} else if (
+			record.type === "constructionSite" &&
+			record.user === world.userId
+		) {
+			// Like the engine's register (game.js): only the player's own sites, keyed by id.
+			constructionSites[record.id] = instanceFor(record);
 		}
 		if (STRUCTURE_TYPES.has(record.type) && record.user === world.userId) {
 			structures[record.id] = instanceFor(record);
@@ -1299,7 +1376,7 @@ export function createScreepsGlobals(
 		spawns,
 		structures,
 		flags: {},
-		constructionSites: {},
+		constructionSites,
 		powerCreeps: {},
 		resources: {},
 		shard: { name: "shard0", type: "normal", ptr: false },

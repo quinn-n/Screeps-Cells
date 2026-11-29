@@ -4,6 +4,7 @@ import { ROLE_WORKER_CREEP, type WorkerCreepTask } from "./creep.types";
 import type { WorkerCreep } from "./creep.worker";
 import { mean } from "./misc";
 import type { BaseRoom } from "./room";
+import { isObstacleStructure } from "./room.slots";
 import type { RoomID } from "./types";
 
 interface DepositRecord {
@@ -190,12 +191,7 @@ export default class BaseAllocator {
 			right,
 			true,
 		)) {
-			const isObstacle =
-				(OBSTACLE_OBJECT_TYPES as string[]).includes(structure.structureType) ||
-				(structure.structureType === STRUCTURE_RAMPART &&
-					!(structure as StructureRampart).my &&
-					!(structure as StructureRampart).isPublic);
-			if (isObstacle) {
+			if (isObstacleStructure(structure)) {
 				blocked.add(`${sx},${sy}`);
 			}
 		}

@@ -5,9 +5,7 @@ import { ROLE_WORKER_CREEP, WORKER_TASK_HARVESTING } from "./creep.types";
 import type { WorkerCreep } from "./creep.worker";
 import { roundToPowerOfTwo } from "./misc";
 import { BaseRoom } from "./room";
-
-/** Tolerance for floating point error when comparing slot usage */
-const SLOT_EPSILON = 1e-6;
+import { SLOT_EPSILON } from "./room.slots";
 
 export default class HarvesterAllocator extends BaseAllocator {
 	public tick() {

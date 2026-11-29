@@ -7,6 +7,7 @@ import {
 	commitMemory,
 	type Intent,
 	type LogEntry,
+	loadConstants,
 	type ObjectRecord,
 	type RoomRecord,
 	type ScreepsGlobals,
@@ -52,6 +53,8 @@ export interface RoomSpec {
 	spawn?: boolean | SpawnSpec;
 	/** 0 = an unowned controller; `null` = no controller at all. Default 1 (owned). */
 	controllerLevel?: number | null;
+	/** Controller position. Default (25,5). Its level still comes from `controllerLevel`. */
+	controller?: { x: number; y: number };
 	my?: boolean;
 	terrain?: string[];
 	energyAvailable?: number;
@@ -100,8 +103,8 @@ export function makeRoom(spec: RoomSpec = {}): BuiltRoom {
 			id: `${name}-controller`,
 			type: "controller",
 			room: name,
-			x: 25,
-			y: 5,
+			x: spec.controller?.x ?? 25,
+			y: spec.controller?.y ?? 5,
 			level,
 			user: level > 0 && my ? user : undefined,
 			progress: 0,
@@ -140,6 +143,131 @@ export function makeRoom(spec: RoomSpec = {}): BuiltRoom {
 			energyCapacityAvailable: spec.energyCapacityAvailable,
 		},
 		objects,
+	};
+}
+
+/** Structure types the engine never gives an owner (records carry no `user`). */
+const UNOWNED_STRUCTURE_TYPES: ReadonlySet<string> = new Set([
+	"road",
+	"constructedWall",
+	"container",
+]);
+
+export interface StructureSpec {
+	/** A STRUCTURE_* value, e.g. STRUCTURE_RAMPART ("rampart"). */
+	type: string;
+	x: number;
+	y: number;
+	room?: string;
+	/**
+	 * Owner id. Defaults to DEFAULT_USER for owned types and to none for road, constructedWall
+	 * and container. Pass `user: undefined` explicitly for an unowned instance of an owned type.
+	 */
+	user?: string;
+	store?: Record<string, number>;
+	storeCapacity?: number;
+	storeCapacityResource?: Record<string, number>;
+	/** Ramparts only: whether other players may walk through it. */
+	isPublic?: boolean;
+	/** Default 1; hitsMax equals hits. */
+	hits?: number;
+}
+
+/** A structure record with the deterministic id `${room}-${type}-${x}-${y}`. */
+export function makeStructure(spec: StructureSpec): ObjectRecord {
+	const room = spec.room ?? "W1N1";
+	const user =
+		"user" in spec
+			? spec.user
+			: UNOWNED_STRUCTURE_TYPES.has(spec.type)
+				? undefined
+				: DEFAULT_USER;
+	const record: ObjectRecord = {
+		id: `${room}-${spec.type}-${spec.x}-${spec.y}`,
+		type: spec.type,
+		room,
+		x: spec.x,
+		y: spec.y,
+		hits: spec.hits ?? 1,
+		hitsMax: spec.hits ?? 1,
+	};
+	if (user !== undefined) {
+		record.user = user;
+	}
+	if (spec.store !== undefined) {
+		record.store = spec.store;
+	}
+	if (spec.storeCapacity !== undefined) {
+		record.storeCapacity = spec.storeCapacity;
+	}
+	if (spec.storeCapacityResource !== undefined) {
+		record.storeCapacityResource = spec.storeCapacityResource;
+	}
+	if (spec.isPublic !== undefined) {
+		record.isPublic = spec.isPublic;
+	}
+	return record;
+}
+
+export interface ConstructionSiteSpec {
+	x: number;
+	y: number;
+	room?: string;
+	/** Default "road" (not an obstacle type, so it never blocks movement). */
+	structureType?: string;
+	progress?: number;
+	/** Default CONSTRUCTION_COST[structureType] from @screeps/common. */
+	progressTotal?: number;
+	/** Owner id. Default DEFAULT_USER. */
+	user?: string;
+}
+
+/** A construction site record with the id `${room}-constructionSite-${x}-${y}`. */
+export function makeConstructionSite(spec: ConstructionSiteSpec): ObjectRecord {
+	const room = spec.room ?? "W1N1";
+	const structureType = spec.structureType ?? "road";
+	const costs = loadConstants().CONSTRUCTION_COST as Record<string, number>;
+	const progressTotal = spec.progressTotal ?? costs[structureType];
+	if (progressTotal === undefined) {
+		throw new Error(
+			`makeConstructionSite: no CONSTRUCTION_COST for '${structureType}'; pass progressTotal`,
+		);
+	}
+	return {
+		id: `${room}-constructionSite-${spec.x}-${spec.y}`,
+		type: "constructionSite",
+		room,
+		x: spec.x,
+		y: spec.y,
+		user: "user" in spec ? spec.user : DEFAULT_USER,
+		structureType,
+		progress: spec.progress ?? 0,
+		progressTotal,
+	};
+}
+
+export interface MineralSpec {
+	x: number;
+	y: number;
+	room?: string;
+	/** Default RESOURCE_HYDROGEN from @screeps/common. */
+	mineralType?: string;
+}
+
+/** A full mineral record (moderate density) with the id `${room}-mineral-${x}-${y}`. */
+export function makeMineral(spec: MineralSpec): ObjectRecord {
+	const room = spec.room ?? "W1N1";
+	const c = loadConstants();
+	const density = c.DENSITY_MODERATE as number;
+	return {
+		id: `${room}-mineral-${spec.x}-${spec.y}`,
+		type: "mineral",
+		room,
+		x: spec.x,
+		y: spec.y,
+		mineralType: spec.mineralType ?? (c.RESOURCE_HYDROGEN as string),
+		density,
+		mineralAmount: (c.MINERAL_DENSITY as Record<number, number>)[density],
 	};
 }
 
@@ -288,4 +416,76 @@ export function runTicks(
 		});
 	}
 	return reports;
+}
+
+/**
+ * The shared "populated world": W1N1 at RCL 2 with 300/300 energy, two sources, a spawn holding
+ * 300 energy, two harvesters, two upgraders, one constructor, one own construction site, one
+ * container holding 50 energy, and one recorded collection time for the room. The spawn can
+ * afford a creep, so the spawn tick (spawnCreep's id-less stub in Game.creeps) is exercised.
+ */
+export function populatedWorld(
+	time: number,
+	memory?: Record<string, unknown>,
+): WorldFixture {
+	return makeWorld({
+		time,
+		rooms: [makeRoom({ name: "W1N1", sources: 2, controllerLevel: 2 })],
+		creeps: [
+			makeCreep({
+				name: "h1",
+				x: 11,
+				y: 11,
+				memory: {
+					role: "worker",
+					targetTask: "harvesting",
+					targetSource: "W1N1-source-0",
+				},
+			}),
+			makeCreep({
+				name: "h2",
+				x: 39,
+				y: 39,
+				memory: {
+					role: "worker",
+					targetTask: "harvesting",
+					targetSource: "W1N1-source-1",
+				},
+			}),
+			makeCreep({
+				name: "u1",
+				x: 24,
+				y: 7,
+				memory: { role: "worker", targetTask: "upgrading" },
+			}),
+			makeCreep({
+				name: "u2",
+				x: 26,
+				y: 7,
+				memory: { role: "worker", targetTask: "upgrading" },
+			}),
+			makeCreep({
+				name: "b1",
+				x: 27,
+				y: 27,
+				memory: { role: "worker", targetTask: "building" },
+			}),
+		],
+		objects: [
+			makeConstructionSite({ x: 28, y: 28 }),
+			makeStructure({
+				type: "container",
+				x: 24,
+				y: 27,
+				store: { energy: 50 },
+				storeCapacity: 2000,
+			}),
+		],
+		memory: memory ?? {
+			allocator: {
+				_sourceDepositTimes: {},
+				_collectionTimes: { W1N1: [60] },
+			},
+		},
+	});
 }
