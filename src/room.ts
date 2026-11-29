@@ -260,11 +260,11 @@ export class BaseRoom extends Room implements Ticker {
 		const structurePriority: StructureConstant[][] = [
 			[STRUCTURE_LINK, STRUCTURE_SPAWN, STRUCTURE_EXTENSION],
 			[STRUCTURE_TOWER],
-			[STRUCTURE_STORAGE],
+			[STRUCTURE_STORAGE, STRUCTURE_CONTAINER],
 		];
 		for (const priority of structurePriority) {
-			const structures = this.find(FIND_MY_STRUCTURES, {
-				filter: (structure: OwnedStructure) => {
+			const structures = this.find(FIND_STRUCTURES, {
+				filter: (structure: Structure) => {
 					if (!("store" in structure)) {
 						return false;
 					}
