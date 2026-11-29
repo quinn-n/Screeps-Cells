@@ -1,0 +1,29 @@
+# Installed by /setup as .github/dependabot.yml (O5 default: tag pins + Dependabot).
+# Adapted for this repo: lodash stays the server's built-in 3.10.1, @types/node follows
+# .nvmrc (24), vitest and @vitest/coverage-v8 move together (coverage-v8 pins vitest exactly),
+# and npm updates wait 7 days, matching min-release-age=7 in .npmrc.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # The Screeps server provides lodash 3.10.1; the exact pin must never move.
+      - dependency-name: lodash
+      - dependency-name: "@types/lodash"
+        update-types: ["version-update:semver-major"]
+      # Node 24 is the decided runtime for tooling (.nvmrc).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    groups:
+      vitest:
+        patterns:
+          - vitest
+          - "@vitest/coverage-v8"
