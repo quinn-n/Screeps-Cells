@@ -284,5 +284,5 @@ export class BaseRoom extends Room implements Ticker {
 		return ERR_FULL;
 	}
 
-	public memory: BaseRoomMemory = this.memory;
+	public override memory: BaseRoomMemory = this.memory;
 }

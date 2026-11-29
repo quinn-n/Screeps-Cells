@@ -13,9 +13,12 @@
 //   - Every POST /api/user/code carries an explicit `branch` (omitting it hits $activeWorld).
 //   - Official servers (screeps.com, main/season/ptr) need SCREEPS_ALLOW_OFFICIAL=1 AND a TTY y/N.
 //   - upload/clone/activate/session refuse when CI or GITHUB_ACTIONS is set.
-//   - The server CLI port is never contacted; tick rate and Memory are never written.
+//   - The server CLI port is never contacted (the default, every CLI port recorded in CLAUDE.md
+//     Project specifics, and any extra in SCREEPS_CLI_PORTS); tick rate and Memory are never
+//     written.
 //
 // Exit codes: 0 ok, 2 usage, 3 refused, 4 absent, 5 unusable, 6 test-failure, 75 lease timeout.
+import { spawnSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -27,7 +30,15 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+	basename,
+	dirname,
+	isAbsolute,
+	join,
+	relative,
+	resolve,
+	sep,
+} from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -482,6 +493,100 @@ export function assertTransportSafe(server) {
 	return server;
 }
 
+/** The server CLI port everyone assumes (game port + 1). Always refused, whatever else is listed. */
+export const DEFAULT_CLI_PORT = 21026;
+const GAME_PORT = 21025;
+
+/**
+ * CLI ports recorded in a CLAUDE.md, parsed exactly like .claude/hooks/guard-screeps-commands.sh:
+ * on each line naming "CLI port", take the text after its last mention, cut it at the first ';'
+ * or '|', drop host:port pairs and dates, then keep whole 4-5 digit numbers in 1024-65535 other
+ * than the game port. So "P6", "port + 1" or "127.0.0.1:21025" never yield a port.
+ */
+export function parseCliPorts(markdown) {
+	const ports = new Set();
+	for (const line of String(markdown).split("\n")) {
+		if (!/cli port/i.test(line)) {
+			continue;
+		}
+		const tail = line
+			.replace(/.*cli port/i, "")
+			.replace(/[;|].*/, "")
+			.replace(/[0-9.]+:[0-9]+/g, "")
+			.replace(/[0-9]{4}-[0-9]{2}(-[0-9]{2})?/g, "");
+		for (const digits of tail.match(/[0-9]+/g) ?? []) {
+			const port = Number(digits);
+			if (
+				/^[0-9]{4,5}$/.test(digits) &&
+				port >= 1024 &&
+				port <= 65535 &&
+				port !== GAME_PORT
+			) {
+				ports.add(port);
+			}
+		}
+	}
+	return ports;
+}
+
+/** CLAUDE.md of this checkout and of the main checkout (the hook reads the same two). */
+function defaultClaudeMdPaths() {
+	const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+	const paths = [join(repoRoot, "CLAUDE.md")];
+	const git = spawnSync(
+		"git",
+		["-C", repoRoot, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+		{ encoding: "utf8" },
+	);
+	const common = git.status === 0 ? git.stdout.trim() : "";
+	if (common !== "" && basename(common) === ".git") {
+		paths.push(join(dirname(common), "CLAUDE.md"));
+	}
+	return [...new Set(paths)];
+}
+
+/**
+ * Every port this script refuses to contact: DEFAULT_CLI_PORT, the CLI ports recorded in each
+ * readable CLAUDE.md, and any listed in SCREEPS_CLI_PORTS (comma/space separated). Sources only
+ * ever add ports; an unreadable CLAUDE.md is skipped, never fatal.
+ */
+export function loadCliPorts({
+	claudeMdPaths = defaultClaudeMdPaths(),
+	env = process.env,
+	readFile = (path) => readFileSync(path, "utf8"),
+} = {}) {
+	const ports = new Set([DEFAULT_CLI_PORT]);
+	for (const path of claudeMdPaths) {
+		let text;
+		try {
+			text = readFile(path);
+		} catch {
+			continue;
+		}
+		for (const port of parseCliPorts(text)) {
+			ports.add(port);
+		}
+	}
+	for (const item of String(env.SCREEPS_CLI_PORTS ?? "").split(/[\s,]+/)) {
+		const port = Number(item);
+		if (/^[0-9]{1,5}$/.test(item) && port >= 1 && port <= 65535) {
+			ports.add(port);
+		}
+	}
+	return ports;
+}
+
+/** Refuse (exit 3) a server entry whose port is a CLI port; runs before any network contact. */
+export function assertNotCliPort(server, ports = loadCliPorts()) {
+	const port = Number(server.port);
+	if (ports.has(port)) {
+		throw refuse(
+			`port ${port} is a server CLI port (default, CLAUDE.md Project specifics or SCREEPS_CLI_PORTS); this script never contacts it`,
+		);
+	}
+	return server;
+}
+
 /** Every fetch goes through this: redirects are errors, so credential headers never follow one. */
 export function buildFetchInit({ method, headers, body, timeoutMs }) {
 	return {
@@ -506,11 +611,7 @@ export function safeArtifactName(name) {
 
 class Client {
 	constructor(server, { timeoutMs = 10000 } = {}) {
-		if (server.port === 21026) {
-			throw refuse(
-				"port 21026 is the server CLI port; this script never contacts it",
-			);
-		}
+		assertNotCliPort(server);
 		assertTransportSafe(server);
 		this.server = server;
 		this.timeoutMs = timeoutMs;

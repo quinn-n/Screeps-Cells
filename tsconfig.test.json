@@ -1,0 +1,10 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"noEmit": true,
+		"rootDir": ".",
+		"types": ["screeps", "lodash", "node"]
+	},
+	"include": ["src/**/*.ts", "test/**/*.ts"],
+	"exclude": ["test/fixtures/**", "test/sim/**"]
+}

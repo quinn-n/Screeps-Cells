@@ -95,6 +95,17 @@ export declare function isLoopbackHost(host: unknown): boolean;
 export declare function assertTransportSafe<T extends Partial<ServerEntry>>(
 	server: T,
 ): T;
+export declare const DEFAULT_CLI_PORT: number;
+export declare function parseCliPorts(markdown: unknown): Set<number>;
+export declare function loadCliPorts(options?: {
+	claudeMdPaths?: string[];
+	env?: Record<string, string | undefined>;
+	readFile?: (path: string) => string;
+}): Set<number>;
+export declare function assertNotCliPort<T extends Partial<ServerEntry>>(
+	server: T,
+	ports?: Set<number>,
+): T;
 export declare function buildFetchInit(input: {
 	method: string;
 	headers: Record<string, string>;

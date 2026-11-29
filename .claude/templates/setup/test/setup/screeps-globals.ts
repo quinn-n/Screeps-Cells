@@ -125,6 +125,7 @@ export interface CostCounters {
 	pathFinderSearch: number;
 	moveTo: number;
 	findClosestByPath: number;
+	lookForAtArea: number;
 	getTerrain: number;
 	/** `new Room(name)` calls made by bot code (each resets that room's private store). */
 	roomConstructed: number;
@@ -219,6 +220,7 @@ function emptyCounters(): CostCounters {
 		pathFinderSearch: 0,
 		moveTo: 0,
 		findClosestByPath: 0,
+		lookForAtArea: 0,
 		getTerrain: 0,
 		roomConstructed: 0,
 		cpuGetUsed: 0,
@@ -649,6 +651,28 @@ function makeRuntimeClasses(rt: { world: World }) {
 		return inRoom.filter(predicate);
 	}
 
+	/** Object look types (LOOK_* values from @screeps/common) mapped to their records. */
+	function lookPredicate(type: string): (r: ObjectRecord) => boolean {
+		const c = loadConstants();
+		const table: Record<string, (r: ObjectRecord) => boolean> = {
+			[String(c.LOOK_STRUCTURES)]: (r) => STRUCTURE_TYPES.has(r.type),
+			[String(c.LOOK_CREEPS)]: (r) => r.type === "creep",
+			[String(c.LOOK_SOURCES)]: (r) => r.type === "source",
+			[String(c.LOOK_CONSTRUCTION_SITES)]: (r) => r.type === "constructionSite",
+			[String(c.LOOK_MINERALS)]: (r) => r.type === "mineral",
+			[String(c.LOOK_ENERGY)]: (r) => r.type === "energy",
+			[String(c.LOOK_TOMBSTONES)]: (r) => r.type === "tombstone",
+			[String(c.LOOK_RUINS)]: (r) => r.type === "ruin",
+		};
+		const predicate = table[type];
+		if (predicate === undefined) {
+			throw new Error(
+				`Room.lookForAtArea('${type}') is not modeled by the test harness; extend lookPredicate in test/setup/screeps-globals.ts.`,
+			);
+		}
+		return predicate;
+	}
+
 	class Room {
 		declare readonly name: string;
 		declare energyAvailable: number;
@@ -680,6 +704,41 @@ function makeRuntimeClasses(rt: { world: World }) {
 				records.map((r) => instanceFor(r)),
 				opts?.filter,
 			);
+		}
+
+		/**
+		 * The asArray form only, like the engine's (docs.screeps.com Room.lookForAtArea):
+		 * `[{ x, y, [type]: object }]` for each object of `type` with top <= y <= bottom and
+		 * left <= x <= right (bounds inclusive). The nested `{ [y]: { [x]: [...] } }` form and
+		 * LOOK_TERRAIN are not modeled and throw, so a test can't pass on an unmodeled shape.
+		 */
+		lookForAtArea(
+			type: string,
+			top: number,
+			left: number,
+			bottom: number,
+			right: number,
+			asArray?: boolean,
+		): unknown[] {
+			const world = rt.world;
+			world.calls.lookForAtArea++;
+			if (asArray !== true) {
+				throw new Error(
+					"Room.lookForAtArea without asArray=true is not modeled by the test harness; extend it in test/setup/screeps-globals.ts.",
+				);
+			}
+			const predicate = lookPredicate(type);
+			return [...world.records.values()]
+				.filter(
+					(r) =>
+						r.room === this.name &&
+						predicate(r) &&
+						r.y >= top &&
+						r.y <= bottom &&
+						r.x >= left &&
+						r.x <= right,
+				)
+				.map((r) => ({ x: r.x, y: r.y, [type]: instanceFor(r) }));
 		}
 
 		getTerrain(): Terrain {

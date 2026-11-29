@@ -1,0 +1,36 @@
+# Installed by /setup as .github/workflows/ci.yml. Runs the same gate as local work
+# (`npm run check`), without `nice`. No deploy, no server, no headless sim, no secrets.
+# Action pinning (O5): major tags + Dependabot by default; switch to SHA pins or
+# .github/workflows/actions.lock if you want a hardened setup.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # Never --omit=optional: tsc 7 and Biome ship their native binaries as optional deps.
+      - run: npm ci
+      - run: npm audit signatures
+      - run: npm audit --audit-level=high
+        continue-on-error: true
+      - run: npm run check

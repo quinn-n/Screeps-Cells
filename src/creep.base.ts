@@ -19,8 +19,8 @@ export abstract class BaseCreep extends Creep {
 		this.memory.currentTask = newTask;
 	}
 
-	public memory: BaseCreepMemory = super.memory as BaseCreepMemory;
-	public room: BaseRoom = BaseRoom.fromRoom(this.room);
+	public override memory: BaseCreepMemory = super.memory as BaseCreepMemory;
+	public override room: BaseRoom = BaseRoom.fromRoom(this.room);
 }
 
 export function generateCreepName(baseName: string) {
