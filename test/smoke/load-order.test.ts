@@ -9,7 +9,12 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, test } from "vitest";
-import { makeRoom, makeWorld, populatedWorld } from "../setup/fixtures";
+import {
+	damagedWorld,
+	makeRoom,
+	makeWorld,
+	populatedWorld,
+} from "../setup/fixtures";
 import {
 	commitMemory,
 	createRuntime,
@@ -167,7 +172,8 @@ describe("engine-like loading", () => {
 });
 
 /**
- * Pre-feature Memory key allowlist (the upgrader cap adds no Memory). Creep keys are exactly the
+ * Memory key allowlist: the pre-feature keys plus the repair feature's one addition,
+ * creeps.*.targetRepairStructure (the upgrader cap adds no Memory). Creep keys are exactly the
  * fields of BaseCreepMemory and WorkerCreepMemory in src/creep.types.ts.
  */
 const MEMORY_ROOT_KEYS = new Set(["creeps", "rooms", "allocator"]);
@@ -191,6 +197,7 @@ const CREEP_MEMORY_KEYS = new Set([
 	"returningTo",
 	"targetConstructionSite",
 	"collectingSince",
+	"targetRepairStructure",
 ]);
 
 /**
@@ -200,7 +207,7 @@ const CREEP_MEMORY_KEYS = new Set([
  * field. Any other undefined value, and every non-finite or non-plain value, is still an error.
  */
 const CLEARED_CREEP_FIELD =
-	/^Memory\.creeps\.[^.]+\.(currentTask|targetTask|targetSource|returningTo|targetConstructionSite|collectingSince) is undefined$/;
+	/^Memory\.creeps\.[^.]+\.(currentTask|targetTask|targetSource|returningTo|targetConstructionSite|collectingSince|targetRepairStructure) is undefined$/;
 
 /** Key paths of `record` outside `allowed`; an absent record has none. */
 function unknownKeys(
@@ -244,11 +251,14 @@ function memoryKeyViolations(memory: Record<string, unknown>): string[] {
 
 /**
  * Run the compiled loop for `ticks` ticks on one global (one runtime, one module load), rebuilding
- * Game from the populated world each tick and committing Memory through JSON in between, like the
- * engine. Returns the last tick's live Memory (before its end-of-tick commit) and the names of
- * every intent issued during the run.
+ * Game from `build` each tick and committing Memory through JSON in between, like the engine.
+ * Returns the last tick's live Memory (before its end-of-tick commit) and the names of every
+ * intent issued during the run.
  */
-function runPopulated(ticks: number): {
+function runWorld(
+	build: (time: number, memory?: Record<string, unknown>) => WorldFixture,
+	ticks: number,
+): {
 	memory: Record<string, unknown>;
 	intentNames: Set<string>;
 } {
@@ -256,11 +266,10 @@ function runPopulated(ticks: number): {
 	const intentNames = new Set<string>();
 	let memory: Record<string, unknown> | undefined;
 	let live: Record<string, unknown> = {};
-	const first = globalsFor(populatedWorld(1), runtime);
+	const first = globalsFor(build(1), runtime);
 	const bot = loadModules(modules, toGlobalScope(first), "main");
 	for (let time = 1; time <= ticks; time++) {
-		const g =
-			time === 1 ? first : globalsFor(populatedWorld(time, memory), runtime);
+		const g = time === 1 ? first : globalsFor(build(time, memory), runtime);
 		bot.setGlobals({
 			Game: g.Game,
 			Memory: g.Memory,
@@ -278,7 +287,7 @@ function runPopulated(ticks: number): {
 
 describe("upgrader cap: populated world", () => {
 	it("(AC13) loop() runs 50 ticks under the strict engine-like require without throwing", () => {
-		const { memory, intentNames } = runPopulated(50);
+		const { memory, intentNames } = runWorld(populatedWorld, 50);
 		// The run reached the creep logic and the spawn tick (spawnCreep's id-less stub creep).
 		expect(intentNames).toContain("harvest");
 		expect(intentNames).toContain("spawnCreep");
@@ -289,7 +298,26 @@ describe("upgrader cap: populated world", () => {
 	});
 
 	it("(AC14) after 50 ticks Memory is JSON-safe, round-trips, and adds no keys", () => {
-		const { memory } = runPopulated(50);
+		const { memory } = runWorld(populatedWorld, 50);
+		expect(
+			nonJsonValues(memory).filter((v) => !CLEARED_CREEP_FIELD.test(v)),
+		).toEqual([]);
+		expect(JSON.parse(JSON.stringify(memory))).toEqual(memory);
+		expect(memoryKeyViolations(memory)).toEqual([]);
+	});
+});
+
+describe("repair: damaged world", () => {
+	it("(AC16) the repair modules are part of the emitted set", () => {
+		expect(names).toContain("room.repair");
+		expect(names).toContain("allocator.repairer");
+	});
+
+	it("(AC16) loop() runs 50 ticks under the strict engine-like require; Memory stays safe", () => {
+		const { memory, intentNames } = runWorld(damagedWorld, 50);
+		// The repairer reached its action, and a spawn tick (the id-less stub creep) was survived.
+		expect(intentNames).toContain("repair");
+		expect(intentNames).toContain("spawnCreep");
 		expect(
 			nonJsonValues(memory).filter((v) => !CLEARED_CREEP_FIELD.test(v)),
 		).toEqual([]);

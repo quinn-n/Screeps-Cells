@@ -1,6 +1,7 @@
 import _ from "lodash";
 import ConstructorAllocator from "./allocator.constructor";
 import HarvesterAllocator from "./allocator.harvester";
+import RepairerAllocator from "./allocator.repairer";
 import UpgraderAllocator from "./allocator.upgrader";
 import cleanup from "./cleanup";
 import { createCreepInstance } from "./creep";
@@ -76,6 +77,9 @@ function allocateCreeps() {
 				}
 				harvesterAllocator.allocateCreeps(baseRoom, harvestRatio);
 			}
+
+			// Before constructors: first pick of parked workers
+			new RepairerAllocator().allocateCreeps(baseRoom);
 
 			// Before upgraders: a queued constructor holds back new upgraders until it spawns
 			const constructorAllocator = new ConstructorAllocator();

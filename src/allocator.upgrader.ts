@@ -5,6 +5,7 @@ import {
 	ROLE_WORKER_CREEP,
 	WORKER_TASK_BUILDING,
 	WORKER_TASK_HARVESTING,
+	WORKER_TASK_REPAIRING,
 	WORKER_TASK_UPGRADING,
 	type WorkerCreepMemory,
 	type WorkerCreepTask,
@@ -12,12 +13,14 @@ import {
 import { mean } from "./misc";
 import type { BaseRoom } from "./room";
 import { hasWithdrawableEnergy } from "./room.energy";
+import { REPAIR_ENERGY_PER_WORK } from "./room.repair";
 import {
 	constructorSlotOccupancy,
 	countControllerSlots,
 	getCachedCount,
 	getCachedTerrain,
 	upgraderCap,
+	workerSlotOccupancy,
 } from "./room.slots";
 
 export default class UpgraderAllocator extends BaseAllocator {
@@ -140,8 +143,8 @@ export default class UpgraderAllocator extends BaseAllocator {
 	 * Most upgraders the room should have, at least 1:
 	 * - 1 while the spawn is refilling (energy below capacity) or the controller is at max level,
 	 *   so upgraders don't compete with refilling for source tiles and energy;
-	 * - otherwise the free source slots (after harvesters and refilling constructors), capped by
-	 *   the tiles in upgrade range of the controller.
+	 * - otherwise the free source slots (after harvesters, and refilling constructors and
+	 *   repairers), capped by the tiles in upgrade range of the controller.
 	 * Slot counts are heap-cached per source/controller id, keyed by the room's structure count.
 	 * @param live (Room) The registered Game.rooms room, never a BaseRoom
 	 */
@@ -170,19 +173,29 @@ export default class UpgraderAllocator extends BaseAllocator {
 			);
 		}
 
-		// Constructors refill by harvesting, so they take source slots part of the time
+		// Constructors and repairers refill by harvesting, so they take source slots part of
+		// the time
 		const withdrawable = hasWithdrawableEnergy(structures);
-		// NaN for no history, which constructorSlotOccupancy treats as "no history"
+		// NaN for no history, which workerSlotOccupancy treats as "no history"
 		const collectionTime = mean(this.memory._collectionTimes[live.name] ?? []);
-		let constructorSlots = 0;
+		let workerSlots = 0;
 		for (const creep of this.roomWorkers(live.name, WORKER_TASK_BUILDING)) {
-			const workParts = creep.body.filter((part) => part.type === WORK).length;
-			constructorSlots += constructorSlotOccupancy(
-				workParts,
+			workerSlots += constructorSlotOccupancy(
+				countWorkParts(creep),
 				// null for a creep with no CARRY parts
 				creep.store.getCapacity(RESOURCE_ENERGY) ?? 0,
 				collectionTime,
 				withdrawable,
+			);
+		}
+		for (const creep of this.roomWorkers(live.name, WORKER_TASK_REPAIRING)) {
+			workerSlots += workerSlotOccupancy(
+				countWorkParts(creep),
+				// null for a creep with no CARRY parts
+				creep.store.getCapacity(RESOURCE_ENERGY) ?? 0,
+				collectionTime,
+				withdrawable,
+				REPAIR_ENERGY_PER_WORK,
 			);
 		}
 
@@ -193,7 +206,7 @@ export default class UpgraderAllocator extends BaseAllocator {
 		return upgraderCap(
 			sourceSlots,
 			harvesterSlots,
-			constructorSlots,
+			workerSlots,
 			controllerSlots,
 		);
 	}
@@ -221,4 +234,9 @@ export default class UpgraderAllocator extends BaseAllocator {
 		}
 		return workers;
 	}
+}
+
+/** WORK parts in a creep's body, damaged ones included (they still occupy the creep's time). */
+function countWorkParts(creep: Creep): number {
+	return creep.body.filter((part) => part.type === WORK).length;
 }

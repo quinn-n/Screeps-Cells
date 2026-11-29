@@ -131,35 +131,46 @@ export function getCachedCount(
 }
 
 /**
- * Fraction of its time a refilling constructor spends standing at a source, from 0 to 1.
+ * Fraction of its time a refilling worker spends standing at a source, from 0 to 1.
  *
- * T_h = capacity / (W × HARVEST_POWER) ticks harvesting, T_b = capacity / (W × BUILD_POWER)
- * ticks building, T_c = mean collection time: occupancy = T_h / (max(T_c, T_h) + T_b).
+ * E = energy the worker spends per WORK part per tick on its job (BUILD_POWER for building,
+ * REPAIR_POWER × REPAIR_COST for repairing). T_h = capacity / (W × HARVEST_POWER) ticks
+ * harvesting, T_w = capacity / (W × E) ticks working, T_c = mean collection time:
+ * occupancy = T_h / (max(T_c, T_h) + T_w).
  * Without usable history (non-finite or negative T_c, e.g. the mean of an empty list) it is
- * BUILD_POWER / (BUILD_POWER + HARVEST_POWER), the value for T_c ≤ T_h and the upper bound.
- * 0 when the creep can't harvest (no WORK or no capacity) or the room has withdrawable energy
- * (it refills from a store instead of a source).
+ * E / (E + HARVEST_POWER) (equivalently T_h / (T_h + T_w)), the value for T_c ≤ T_h and the
+ * upper bound.
+ * 0 when the creep can't harvest (no WORK or no capacity), E is not a positive finite number,
+ * or the room has withdrawable energy (it refills from a store instead of a source).
  *
- * Known bias: T_c comes from Memory.allocator._collectionTimes, which upgraders share and which
- * includes time spent queueing for a free tile, so it overstates the trip time.
+ * Known bias: T_c comes from Memory.allocator._collectionTimes, which every refilling worker
+ * shares and which includes time spent queueing for a free tile, so it overstates the trip time.
  */
-export function constructorSlotOccupancy(
+export function workerSlotOccupancy(
 	workParts: number,
 	capacity: number,
 	collectionTime: number,
 	hasWithdrawableEnergy: boolean,
+	energyPerWorkPerTick: number,
 ): number {
-	if (hasWithdrawableEnergy || !(workParts > 0) || !(capacity > 0)) {
+	if (
+		hasWithdrawableEnergy ||
+		!(workParts > 0) ||
+		!(capacity > 0) ||
+		!(energyPerWorkPerTick > 0) ||
+		!Number.isFinite(energyPerWorkPerTick)
+	) {
 		return 0;
 	}
-	const noHistory = BUILD_POWER / (BUILD_POWER + HARVEST_POWER);
+	const noHistory =
+		energyPerWorkPerTick / (energyPerWorkPerTick + HARVEST_POWER);
 	if (!Number.isFinite(collectionTime) || collectionTime < 0) {
 		return noHistory;
 	}
 	const harvestTime = capacity / (workParts * HARVEST_POWER);
-	const buildTime = capacity / (workParts * BUILD_POWER);
+	const workTime = capacity / (workParts * energyPerWorkPerTick);
 	const occupancy =
-		harvestTime / (Math.max(collectionTime, harvestTime) + buildTime);
+		harvestTime / (Math.max(collectionTime, harvestTime) + workTime);
 	if (!Number.isFinite(occupancy)) {
 		return noHistory;
 	}
@@ -167,22 +178,44 @@ export function constructorSlotOccupancy(
 }
 
 /**
+ * Fraction of its time a refilling constructor spends standing at a source:
+ * workerSlotOccupancy at E = BUILD_POWER, so T_b = capacity / (W × BUILD_POWER) ticks building
+ * and the no-history value is BUILD_POWER / (BUILD_POWER + HARVEST_POWER).
+ */
+export function constructorSlotOccupancy(
+	workParts: number,
+	capacity: number,
+	collectionTime: number,
+	hasWithdrawableEnergy: boolean,
+): number {
+	return workerSlotOccupancy(
+		workParts,
+		capacity,
+		collectionTime,
+		hasWithdrawableEnergy,
+		BUILD_POWER,
+	);
+}
+
+/**
  * Upgrader cap from free source slots and controller slots, never below 1:
  * max(1, min(max(0, floor(S − H − C + SLOT_EPSILON)), K)).
  * @param sourceSlots (number) S: total harvesting slots over the room's sources
  * @param harvesterSlots (number) H: slots used by harvesters
- * @param constructorSlots (number) C: slots used by refilling constructors
+ * @param refillingWorkerSlots (number) C: slots used by refilling workers (constructors and repairers)
  * @param controllerSlots (number) K: standable tiles in upgrade range of the controller
  */
 export function upgraderCap(
 	sourceSlots: number,
 	harvesterSlots: number,
-	constructorSlots: number,
+	refillingWorkerSlots: number,
 	controllerSlots: number,
 ): number {
 	const sourceSlotsLeft = Math.max(
 		0,
-		Math.floor(sourceSlots - harvesterSlots - constructorSlots + SLOT_EPSILON),
+		Math.floor(
+			sourceSlots - harvesterSlots - refillingWorkerSlots + SLOT_EPSILON,
+		),
 	);
 	const cap = Math.max(1, Math.min(sourceSlotsLeft, controllerSlots));
 	// A NaN input would make `count >= cap` always false (unbounded spawning): fall back to 1.

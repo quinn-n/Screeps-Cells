@@ -45,8 +45,10 @@ export interface WorkerCreepMemory extends BaseCreepMemory {
 	 * Construction site a builder is working on. Picked by the creep; cleared once it's finished.
 	 */
 	targetConstructionSite?: Id<ConstructionSite>;
+	/** Structure a repairer is restoring to its goal hits. Picked by the creep; cleared when done, gone, or released. */
+	targetRepairStructure?: Id<Structure>;
 	/**
-	 * Tick an upgrader or builder ran out of energy and started refilling.
+	 * Tick an upgrader, builder or repairer ran out of energy and started refilling.
 	 * Cleared once it's back at work, recording the trip as a room collection time.
 	 */
 	collectingSince?: number;

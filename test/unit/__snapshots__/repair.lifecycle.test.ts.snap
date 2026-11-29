@@ -1,0 +1,45 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`AC13: Memory over 200 ticks of the damaged world > round-trips, adds only creeps.*.targetRepairStructure, and matches the tripwire 1`] = `
+{
+  "allocatorKeys": [
+    "_collectionTimes",
+    "_sourceDepositTimes",
+  ],
+  "creeps": {
+    "h1": {
+      "currentTask": "harvesting",
+      "role": "worker",
+      "targetSource": "W1N1-source-0",
+      "targetTask": "harvesting",
+    },
+    "h2": {
+      "currentTask": "harvesting",
+      "role": "worker",
+      "targetSource": "W1N1-source-1",
+      "targetTask": "harvesting",
+    },
+    "r1": {
+      "currentTask": "repairing",
+      "role": "worker",
+      "targetRepairStructure": "W1N1-rampart-26-27",
+      "targetTask": "repairing",
+    },
+    "u1": {
+      "collectingSince": 1,
+      "currentTask": "upgrading",
+      "role": "worker",
+      "targetTask": "upgrading",
+    },
+    "worker-200": {
+      "role": "worker",
+      "targetSource": "W1N1-source-0",
+      "targetTask": "harvesting",
+    },
+  },
+  "roomKeys": [
+    "energySpentHistory",
+    "spawnQueue",
+  ],
+}
+`;

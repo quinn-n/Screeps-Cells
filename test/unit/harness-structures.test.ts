@@ -3,12 +3,14 @@
  * builders that make them (test/setup/fixtures.ts): ramparts, walls, roads, minerals and
  * construction sites hydrate as real classes, find/look include and exclude them like the engine,
  * and `installScreepsGlobals(..., { tickOnly })` swaps only the per-tick globals. Ends with a probe
- * that runs the real loop() over a populated world.
+ * that runs the real loop() over a populated world. Also the damaged-structure fixtures
+ * (makeStructure's hitsMax, damagedWorld) checked against src/room.repair's policy.
  */
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loop } from "../../src/main";
 import {
 	DEFAULT_USER,
+	damagedWorld,
 	makeConstructionSite,
 	makeCreep,
 	makeMineral,
@@ -365,6 +367,178 @@ describe("fixture builders", () => {
 		expect(c?.store[RESOURCE_HYDROGEN]).toBe(0);
 		expect(c?.store.getCapacity(RESOURCE_ENERGY)).toBe(CONTAINER_CAPACITY);
 		expect(Game.creeps.w.store.getCapacity(RESOURCE_ENERGY)).toBeNull();
+	});
+});
+
+describe("damaged structures", () => {
+	it("makeStructure keeps an explicit hitsMax apart from hits, and the stub reads both", () => {
+		const record = makeStructure({
+			type: STRUCTURE_ROAD,
+			x: 5,
+			y: 5,
+			hits: 10,
+			hitsMax: 100,
+		});
+		expect(record).toMatchObject({ hits: 10, hitsMax: 100 });
+		installScreepsGlobals(makeWorld({ objects: [record] }));
+		const road = Game.getObjectById(record.id as Id<StructureRoad>);
+		expect(road?.hits).toBe(10);
+		expect(road?.hitsMax).toBe(100);
+	});
+
+	it("makeStructure defaults hitsMax to hits (undamaged), and both to 1", () => {
+		expect(
+			makeStructure({ type: STRUCTURE_ROAD, x: 5, y: 5, hits: 7 }),
+		).toMatchObject({ hits: 7, hitsMax: 7 });
+		expect(makeStructure({ type: STRUCTURE_ROAD, x: 5, y: 5 })).toMatchObject({
+			hits: 1,
+			hitsMax: 1,
+		});
+	});
+});
+
+describe("damagedWorld", () => {
+	type RoomRepairModule = typeof import("../../src/room.repair");
+	let repair: RoomRepairModule;
+
+	// room.repair memoizes per Game.time; a fresh module per test, like a global reset
+	beforeEach(async () => {
+		vi.resetModules();
+		repair = await import("../../src/room.repair");
+	});
+
+	const FORTIFY =
+		(2 * RAMPART_DECAY_AMOUNT * CREEP_LIFE_TIME) / RAMPART_DECAY_TIME;
+	/** The four damaged structures, with the goal and band the repair policy should give each. */
+	const damaged = () => [
+		{
+			id: "W1N1-container-24-27",
+			type: STRUCTURE_CONTAINER,
+			hits: CONTAINER_HITS / 2,
+			hitsMax: CONTAINER_HITS,
+			goal: CONTAINER_HITS,
+			band: 1,
+		},
+		{
+			id: "W1N1-road-30-30",
+			type: STRUCTURE_ROAD,
+			hits: ROAD_HITS / 2,
+			hitsMax: ROAD_HITS,
+			goal: ROAD_HITS,
+			band: 1,
+		},
+		{
+			id: "W1N1-rampart-26-27",
+			type: STRUCTURE_RAMPART,
+			hits: RAMPART_HITS,
+			hitsMax: RAMPART_HITS_MAX[2],
+			goal: Math.min(RAMPART_HITS_MAX[2], FORTIFY),
+			band: 0,
+		},
+		{
+			id: "W1N1-constructedWall-35-35",
+			type: STRUCTURE_WALL,
+			hits: WALL_HITS,
+			hitsMax: WALL_HITS_MAX,
+			goal: Math.min(WALL_HITS_MAX, FORTIFY),
+			band: 2,
+		},
+	];
+	const bodyCost = () =>
+		repair.REPAIRER_SEGMENT.reduce((sum, part) => sum + BODYPART_COST[part], 0);
+
+	it("exposes the four damaged structures with hits < hitsMax, from the constants", () => {
+		installScreepsGlobals(damagedWorld(1));
+		for (const expected of damaged()) {
+			const s = Game.getObjectById(expected.id as Id<Structure>);
+			expect(s, expected.id).toBeInstanceOf(Structure);
+			expect(s).toMatchObject({
+				structureType: expected.type,
+				hits: expected.hits,
+				hitsMax: expected.hitsMax,
+			});
+			expect(s?.hits).toBeLessThan(s?.hitsMax ?? 0);
+		}
+		const container = Game.getObjectById(
+			"W1N1-container-24-27" as Id<StructureContainer>,
+		);
+		expect(container?.store[RESOURCE_ENERGY]).toBe(50);
+		expect(container?.store.getCapacity(RESOURCE_ENERGY)).toBe(
+			CONTAINER_CAPACITY,
+		);
+		expect(Game.rooms.W1N1.controller).toMatchObject({ level: 2, my: true });
+	});
+
+	it("seeds h1, h2, u1 and the repairer r1 (50 energy at 25,26) plus the allocator memory", () => {
+		installScreepsGlobals(damagedWorld(3));
+		expect(Game.time).toBe(3);
+		expect(Object.keys(Game.creeps).sort()).toEqual(["h1", "h2", "r1", "u1"]);
+		expect(Memory.creeps.h1).toMatchObject({
+			role: "worker",
+			targetTask: "harvesting",
+			targetSource: "W1N1-source-0",
+		});
+		expect(Memory.creeps.h2).toMatchObject({
+			targetTask: "harvesting",
+			targetSource: "W1N1-source-1",
+		});
+		expect(Memory.creeps.u1).toMatchObject({ targetTask: "upgrading" });
+		expect(Memory.creeps.r1).toEqual({
+			role: "worker",
+			targetTask: "repairing",
+		});
+		const r1 = Game.creeps.r1;
+		expect(r1.pos).toMatchObject({ x: 25, y: 26, roomName: "W1N1" });
+		expect(r1.store[RESOURCE_ENERGY]).toBe(50);
+		expect((Memory as unknown as Record<string, unknown>).allocator).toEqual({
+			_sourceDepositTimes: {},
+			_collectionTimes: { W1N1: [60] },
+		});
+	});
+
+	it("honours an explicit memory seed", () => {
+		installScreepsGlobals(damagedWorld(1, { marker: 1 }));
+		const root = Memory as unknown as Record<string, unknown>;
+		expect(root.marker).toBe(1);
+		expect("allocator" in root).toBe(false);
+		expect(Memory.creeps.r1).toMatchObject({ targetTask: "repairing" });
+	});
+
+	it("all four are repair candidates in their bands; the backlog is >= 50,000 hits and its energy exceeds a repairer body", () => {
+		installScreepsGlobals(damagedWorld(1));
+		const room = Game.rooms.W1N1;
+		const expected = damaged();
+		const candidates = repair.getRepairCandidates(room);
+		expect(
+			candidates
+				.map((c) => ({ id: c.id, band: c.band, goal: c.goal, hits: c.hits }))
+				.sort((a, b) => a.id.localeCompare(b.id)),
+		).toEqual(
+			expected
+				.map((e) => ({ id: e.id, band: e.band, goal: e.goal, hits: e.hits }))
+				.sort((a, b) => a.id.localeCompare(b.id)),
+		);
+
+		const backlogHits = expected.reduce((sum, e) => sum + e.goal - e.hits, 0);
+		expect(backlogHits).toBeGreaterThanOrEqual(50_000);
+		expect(CONTAINER_HITS - CONTAINER_HITS / 2).toBeGreaterThanOrEqual(125_000);
+
+		const work = repair.repairWorkRemaining(room, []);
+		expect(work).toBeCloseTo(backlogHits * REPAIR_COST, 6);
+		expect(work).toBeGreaterThan(bodyCost());
+	});
+
+	it("the spawn can afford a repairer body, so a spawn tick happens", () => {
+		installScreepsGlobals(damagedWorld(1));
+		const room = Game.rooms.W1N1;
+		expect(room.energyAvailable).toBe(300);
+		expect(room.energyCapacityAvailable).toBe(300);
+		expect(room.energyAvailable).toBeGreaterThanOrEqual(bodyCost());
+		expect(
+			Game.spawns.Spawn1.spawnCreep(repair.REPAIRER_SEGMENT, "probe", {
+				dryRun: true,
+			}),
+		).toBe(OK);
 	});
 });
 

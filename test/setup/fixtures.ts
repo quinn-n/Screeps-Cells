@@ -169,8 +169,10 @@ export interface StructureSpec {
 	storeCapacityResource?: Record<string, number>;
 	/** Ramparts only: whether other players may walk through it. */
 	isPublic?: boolean;
-	/** Default 1; hitsMax equals hits. */
+	/** Default 1. */
 	hits?: number;
+	/** Default: hits (an undamaged structure). */
+	hitsMax?: number;
 }
 
 /** A structure record with the deterministic id `${room}-${type}-${x}-${y}`. */
@@ -189,7 +191,7 @@ export function makeStructure(spec: StructureSpec): ObjectRecord {
 		x: spec.x,
 		y: spec.y,
 		hits: spec.hits ?? 1,
-		hitsMax: spec.hits ?? 1,
+		hitsMax: spec.hitsMax ?? spec.hits ?? 1,
 	};
 	if (user !== undefined) {
 		record.user = user;
@@ -479,6 +481,111 @@ export function populatedWorld(
 				y: 27,
 				store: { energy: 50 },
 				storeCapacity: 2000,
+			}),
+		],
+		memory: memory ?? {
+			allocator: {
+				_sourceDepositTimes: {},
+				_collectionTimes: { W1N1: [60] },
+			},
+		},
+	});
+}
+
+/**
+ * The shared "damaged world" for the repair feature: W1N1 at RCL 2 with 300/300 energy, two
+ * sources, a spawn holding 300 energy, two harvesters (h1, h2), one upgrader (u1) and one repairer
+ * (r1, targetTask "repairing", holding 50 energy at 25,26), plus four damaged structures:
+ * - a container at (24,27) holding 50 energy, at CONTAINER_HITS / 2 of CONTAINER_HITS;
+ * - a road at (30,30), at ROAD_HITS / 2 of ROAD_HITS;
+ * - a fresh rampart at (26,27), at RAMPART_HITS of RAMPART_HITS_MAX[2];
+ * - a fresh constructedWall at (35,35), at WALL_HITS of WALL_HITS_MAX.
+ * Every value comes from the @screeps/common constants. The repair backlog is >= 50,000 hits
+ * (the container alone is 125,000), its energy (hits × REPAIR_COST) is above the 200-energy
+ * [WORK, CARRY, MOVE] body cost, and the spawn can afford a creep, so a spawn tick happens.
+ * test/unit/harness-structures.test.ts checks these claims against src/room.repair.
+ */
+export function damagedWorld(
+	time: number,
+	memory?: Record<string, unknown>,
+): WorldFixture {
+	const c = loadConstants();
+	const num = (name: string): number => {
+		const value = c[name];
+		if (typeof value !== "number") {
+			throw new Error(`damagedWorld: constant ${name} is not a number`);
+		}
+		return value;
+	};
+	const level = 2;
+	return makeWorld({
+		time,
+		rooms: [makeRoom({ name: "W1N1", sources: 2, controllerLevel: level })],
+		creeps: [
+			makeCreep({
+				name: "h1",
+				x: 11,
+				y: 11,
+				memory: {
+					role: "worker",
+					targetTask: "harvesting",
+					targetSource: "W1N1-source-0",
+				},
+			}),
+			makeCreep({
+				name: "h2",
+				x: 39,
+				y: 39,
+				memory: {
+					role: "worker",
+					targetTask: "harvesting",
+					targetSource: "W1N1-source-1",
+				},
+			}),
+			makeCreep({
+				name: "u1",
+				x: 24,
+				y: 7,
+				memory: { role: "worker", targetTask: "upgrading" },
+			}),
+			makeCreep({
+				name: "r1",
+				x: 25,
+				y: 26,
+				store: { energy: 50 },
+				memory: { role: "worker", targetTask: "repairing" },
+			}),
+		],
+		objects: [
+			makeStructure({
+				type: c.STRUCTURE_CONTAINER as string,
+				x: 24,
+				y: 27,
+				store: { energy: 50 },
+				storeCapacity: num("CONTAINER_CAPACITY"),
+				hits: num("CONTAINER_HITS") / 2,
+				hitsMax: num("CONTAINER_HITS"),
+			}),
+			makeStructure({
+				type: c.STRUCTURE_ROAD as string,
+				x: 30,
+				y: 30,
+				hits: num("ROAD_HITS") / 2,
+				hitsMax: num("ROAD_HITS"),
+			}),
+			makeStructure({
+				type: c.STRUCTURE_RAMPART as string,
+				x: 26,
+				y: 27,
+				hits: num("RAMPART_HITS"),
+				hitsMax: (c.RAMPART_HITS_MAX as Record<number, number>)[level],
+			}),
+			makeStructure({
+				type: c.STRUCTURE_WALL as string,
+				x: 35,
+				y: 35,
+				hits: num("WALL_HITS"),
+				hitsMax: num("WALL_HITS_MAX"),
 			}),
 		],
 		memory: memory ?? {

@@ -4,17 +4,32 @@ import {
 	WORKER_TASK_BUILDING,
 	WORKER_TASK_DEPOSITING,
 	WORKER_TASK_HARVESTING,
+	WORKER_TASK_REPAIRING,
 	WORKER_TASK_UPGRADING,
 	type WorkerCreepMemory,
 } from "./creep.types";
 import { BaseRoom } from "./room";
 import { isWithdrawableStore } from "./room.energy";
+import {
+	getRepairCandidates,
+	isOwnedRoom,
+	isRepairable,
+	pickRepairTarget,
+	REPAIR_RANGE,
+	repairGoal,
+} from "./room.repair";
 
 /**
  * Range from a source at which a returning harvester counts as back.
  * Creeps waiting for a free tile mill around just outside the source.
  */
 const RETURN_TRIP_RANGE = 2;
+
+/**
+ * Most repair targets a repairer tries in one tick when moveTo can't take a step toward them
+ * (ERR_NO_PATH), before idling until the next tick.
+ */
+const MAX_REPAIR_TARGET_ATTEMPTS = 3;
 
 export class WorkerCreep extends BaseCreep {
 	public static fromCreep(creep: Creep) {
@@ -89,6 +104,22 @@ export class WorkerCreep extends BaseCreep {
 			if (err === ERR_NOT_ENOUGH_RESOURCES) {
 				this._refillEnergy();
 			}
+		}
+
+		if (this.currentTask === WORKER_TASK_REPAIRING) {
+			// Released by the allocator; drop the job and pick up the new target task
+			if (this.targetTask !== WORKER_TASK_REPAIRING) {
+				this.memory.targetRepairStructure = undefined;
+				this.memory.collectingSince = undefined;
+				this.switchToTargetTask();
+			}
+		}
+
+		if (this.currentTask === WORKER_TASK_REPAIRING) {
+			// Clear targetSource after harvesting
+			this.memory.targetSource = undefined;
+
+			this._repairTask();
 		}
 
 		if (this.currentTask === WORKER_TASK_UPGRADING) {
@@ -340,6 +371,113 @@ export class WorkerCreep extends BaseCreep {
 		const site = this.pos.findClosestByRange(FIND_MY_CONSTRUCTION_SITES);
 		this.memory.targetConstructionSite = site?.id;
 		return site;
+	}
+
+	/**
+	 * Repair the creep's target structure, refilling energy when it runs out.
+	 * Parks the creep (no target task) when its room has nothing left to repair.
+	 */
+	private _repairTask() {
+		const exclude = new Set<string>();
+		let target = this._resolveRepairTarget(exclude);
+		if (target === null) {
+			this._parkRepairer();
+			return;
+		}
+
+		if (this.store[RESOURCE_ENERGY] === 0) {
+			this._refillEnergy();
+			return;
+		}
+
+		let attempts = 1;
+		while (this._repairOrApproach(target)) {
+			// No step toward this target is possible this tick; try the next best one
+			exclude.add(target.id);
+			this.memory.targetRepairStructure = undefined;
+			if (attempts >= MAX_REPAIR_TARGET_ATTEMPTS) {
+				return;
+			}
+			attempts++;
+			const next = this._resolveRepairTarget(exclude);
+			if (next === null) {
+				// Idle this tick, still repairing; the next tick picks again
+				return;
+			}
+			target = next;
+		}
+	}
+
+	/**
+	 * Repair `target`, or walk toward it when it's out of range, handling repair's return codes.
+	 * moveTo runs only after repair returns ERR_NOT_IN_RANGE, so the creep is never already within
+	 * range of the target when it moves (moveTo with a range returns ERR_NO_PATH there).
+	 * @returns true when moveTo returned ERR_NO_PATH: no step toward the target is possible this
+	 * tick (an empty path, not necessarily an unreachable target)
+	 */
+	private _repairOrApproach(target: Structure): boolean {
+		const err = this.repair(target);
+		switch (err) {
+			case OK:
+				this._recordCollectionTrip();
+				return false;
+			case ERR_NOT_IN_RANGE:
+				return this.moveTo(target, { range: REPAIR_RANGE }) === ERR_NO_PATH;
+			case ERR_NOT_ENOUGH_RESOURCES:
+				this._refillEnergy();
+				return false;
+			case ERR_INVALID_TARGET:
+				this.memory.targetRepairStructure = undefined;
+				return false;
+			case ERR_NO_BODYPART:
+				console.log(
+					`Creep ${this.name} in room ${this.room.name} can't repair: no WORK parts; parking`,
+				);
+				this._parkRepairer();
+				return false;
+			default:
+				// ERR_BUSY, ERR_NOT_OWNER, ERR_TIRED: nothing to change; try again next tick
+				return false;
+		}
+	}
+
+	/**
+	 * The structure the creep repairs this tick: its stored target while that is still repairable
+	 * and below its goal, else the best candidate in its room not in `exclude` (stored in memory).
+	 * @returns null when the creep's room isn't mine or has nothing left to repair
+	 */
+	private _resolveRepairTarget(exclude: ReadonlySet<string>): Structure | null {
+		if (!isOwnedRoom(this.room.name)) {
+			return null;
+		}
+
+		const storedId = this.memory.targetRepairStructure;
+		if (storedId !== undefined && !exclude.has(storedId)) {
+			const stored = Game.getObjectById(storedId);
+			if (
+				stored !== null &&
+				isRepairable(stored) &&
+				stored.hits < repairGoal(stored)
+			) {
+				return stored;
+			}
+		}
+
+		const candidate = pickRepairTarget(
+			getRepairCandidates(this.room),
+			this.pos,
+			exclude,
+		);
+		this.memory.targetRepairStructure = candidate?.id;
+		return candidate === undefined ? null : Game.getObjectById(candidate.id);
+	}
+
+	/** Drop the repair job and park until the allocator finds a new task. */
+	private _parkRepairer() {
+		this.memory.targetRepairStructure = undefined;
+		this.memory.collectingSince = undefined;
+		this.targetTask = undefined;
+		this.switchToTargetTask();
 	}
 
 	/**
