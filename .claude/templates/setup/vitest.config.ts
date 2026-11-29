@@ -20,6 +20,14 @@ const exclude = [
 const hasSim = existsSync(new URL("./test/sim/package.json", import.meta.url));
 
 export default defineConfig({
+	// Vite applies a tsconfig's compilerOptions only to the files that tsconfig includes, and
+	// tsconfig.json includes only src/**. These two Oxc options are its documented equivalent of
+	// `useDefineForClassFields: false`, so test files get the same class-field semantics as the
+	// bot (asserted by test/unit/toolchain-invariants.test.ts).
+	oxc: {
+		assumptions: { setPublicClassFields: true },
+		typescript: { removeClassFieldsWithoutInitializer: true },
+	},
 	test: {
 		coverage: {
 			provider: "v8",

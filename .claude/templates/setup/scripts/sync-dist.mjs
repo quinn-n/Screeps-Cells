@@ -4,9 +4,12 @@
 //
 //   node scripts/sync-dist.mjs <dest> [--dry-run]
 //
-// Refuses unless <dest> exists, is outside every git checkout, and is a sibling of the MAIN
-// checkout (the parent of `git rev-parse --git-common-dir`): that is the Steam server's scripts
-// dir, where each depth-1 folder is a code branch. Never runs in CI. dist/ must be flat; <dest>
+// Refuses to run from a linked git worktree (its `git rev-parse --git-dir` differs from
+// `--git-common-dir`), so a deploy only ever ships the main checkout's dist/, even when <dest> is
+// an absolute path to the real branch folder. Then refuses unless <dest> exists, is outside every
+// git checkout, and is a sibling of the main checkout (the parent of the common dir): that is the
+// Steam server's scripts dir, where each depth-1 folder is a code branch. The sibling check alone
+// does not cover worktrees. Never runs in CI. dist/ must be flat; <dest>
 // must not contain subdirectories. Each file is written to a temporary non-.js name and renamed
 // into place (the client never sees a half-written module), then depth-1 *.js files that are
 // not in dist/ are deleted, so renamed or removed modules don't linger on the branch.
@@ -46,6 +49,23 @@ function findGitToplevel(start) {
 			return null;
 		}
 		dir = parent;
+	}
+}
+
+/**
+ * Pure check: refuse unless `gitDir` and `commonDir` (absolute real paths from `git rev-parse
+ * --git-dir` / `--git-common-dir`) are the same directory. A linked worktree has its own git dir
+ * under <common>/worktrees/<name>, so the two differ there.
+ * @param {{gitDir: string, commonDir: string}} dirs
+ */
+export function assertMainCheckout({ gitDir, commonDir }) {
+	if (!gitDir || !commonDir) {
+		throw new SyncRefused("could not determine the git directories");
+	}
+	if (resolve(gitDir) !== resolve(commonDir)) {
+		throw new SyncRefused(
+			`refusing to deploy from a linked worktree (git dir ${resolve(gitDir)} is not the common dir ${resolve(commonDir)}); deploy from the main checkout via /deploy`,
+		);
 	}
 }
 
@@ -130,18 +150,23 @@ export function applySync(plan) {
 	}
 }
 
-function mainCheckoutDir() {
+/** The git dir and common dir of the cwd's checkout, as absolute real paths. */
+function gitDirs() {
 	const result = spawnSync(
 		"git",
-		["rev-parse", "--path-format=absolute", "--git-common-dir"],
+		["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"],
 		{ encoding: "utf8" },
 	);
 	if (result.status !== 0) {
 		throw new SyncRefused(
-			"not inside a git checkout (git rev-parse --git-common-dir failed)",
+			"not inside a git checkout (git rev-parse --git-dir --git-common-dir failed)",
 		);
 	}
-	return dirname(result.stdout.trim());
+	const [gitDir, commonDir] = result.stdout.trim().split(/\r?\n/);
+	if (!gitDir || !commonDir) {
+		throw new SyncRefused("could not determine the git directories");
+	}
+	return { gitDir: realpathSync(gitDir), commonDir: realpathSync(commonDir) };
 }
 
 function main(argv) {
@@ -154,11 +179,13 @@ function main(argv) {
 		return 2;
 	}
 	try {
+		const dirs = gitDirs();
+		assertMainCheckout(dirs);
 		const repoRoot = findGitToplevel(process.cwd()) ?? process.cwd();
 		const plan = planSync({
 			distDir: join(repoRoot, "dist"),
 			dest: args[0],
-			mainCheckout: mainCheckoutDir(),
+			mainCheckout: dirname(dirs.commonDir),
 		});
 		if (!dryRun) {
 			applySync(plan);

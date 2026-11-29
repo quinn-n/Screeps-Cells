@@ -13,6 +13,11 @@ export interface SyncPlan {
 	deletions: string[];
 }
 
+export declare function assertMainCheckout(dirs: {
+	gitDir: string;
+	commonDir: string;
+}): void;
+
 export declare function planSync(input: {
 	distDir: string;
 	dest: string;

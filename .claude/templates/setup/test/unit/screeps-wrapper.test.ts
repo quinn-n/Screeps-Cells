@@ -7,26 +7,35 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	assertConfigOutsideRepo,
+	assertNotCliPort,
 	assertTransportSafe,
 	buildFetchInit,
 	buildUploadBody,
 	computeTier,
+	DEFAULT_CLI_PORT,
 	decodeGz,
 	ENDPOINTS,
 	EXIT,
 	evaluateAssertions,
 	formatError,
 	isLoopbackHost,
+	loadCliPorts,
+	main,
 	officialDecision,
+	parseCliPorts,
 	parseSocketFrame,
 	redact,
 	refuseInCi,
 	safeArtifactName,
 } from "../../scripts/screeps.mjs";
-import { planSync } from "../../scripts/sync-dist.mjs";
+import {
+	assertMainCheckout,
+	planSync,
+	SyncRefused,
+} from "../../scripts/sync-dist.mjs";
 
 describe("ENDPOINTS allow-list", () => {
 	it("is frozen, entry by entry", () => {
@@ -359,5 +368,195 @@ describe("sync-dist planSync", () => {
 		expect(() =>
 			planSync({ distDir, dest: far, mainCheckout: main, env: { CI: "1" } }),
 		).toThrow(/CI/);
+	});
+
+	function refusal(args: Parameters<typeof planSync>[0]): SyncRefused {
+		try {
+			planSync(args);
+		} catch (error) {
+			expect(error).toBeInstanceOf(SyncRefused);
+			return error as SyncRefused;
+		}
+		throw new Error("planSync did not refuse");
+	}
+
+	it("refuses a dist/ that contains a subdirectory (exit 3)", () => {
+		const { main, dest, distDir } = layout();
+		mkdirSync(join(distDir, "nested"));
+		const error = refusal({ distDir, dest, mainCheckout: main, env: {} });
+		expect(error.exitCode).toBe(3);
+		expect(error.message).toBe(
+			"dist/ contains a subdirectory (nested/); Screeps modules are flat",
+		);
+	});
+
+	it("refuses a destination that contains a subdirectory (exit 3)", () => {
+		const { main, dest, distDir } = layout();
+		mkdirSync(join(dest, "nested"));
+		const error = refusal({ distDir, dest, mainCheckout: main, env: {} });
+		expect(error.exitCode).toBe(3);
+		expect(error.message).toBe(
+			"destination contains a subdirectory (nested/); not a plain branch folder",
+		);
+	});
+});
+
+describe("sync-dist assertMainCheckout", () => {
+	it("allows the main checkout (git dir is the common dir)", () => {
+		expect(() =>
+			assertMainCheckout({ gitDir: "/r/main/.git", commonDir: "/r/main/.git" }),
+		).not.toThrow();
+		// Lexically equal paths compare equal (trailing separator, `.` segments).
+		expect(() =>
+			assertMainCheckout({
+				gitDir: "/r/main/.git/",
+				commonDir: "/r/main/./.git",
+			}),
+		).not.toThrow();
+	});
+
+	it("refuses a linked worktree with exit 3, whatever the destination", () => {
+		const attempt = () =>
+			assertMainCheckout({
+				gitDir: "/r/main/.git/worktrees/feature",
+				commonDir: "/r/main/.git",
+			});
+		expect(attempt).toThrow(SyncRefused);
+		expect(attempt).toThrow(/linked worktree/);
+		try {
+			attempt();
+		} catch (error) {
+			expect((error as SyncRefused).exitCode).toBe(3);
+		}
+	});
+
+	it("refuses when either directory is unknown", () => {
+		expect(() =>
+			assertMainCheckout({ gitDir: "", commonDir: "/r/main/.git" }),
+		).toThrow(SyncRefused);
+	});
+});
+
+describe("server CLI port refusal", () => {
+	// The Project-specifics line as /setup ships it, plus edge cases the hook's parser drops.
+	const SPECIFICS =
+		"- Server CLI port (assumed 21026, confirmed: <fill in at /setup P6>; add a disposable server's port before the semicolon as `, <port>`: the guard hook blocks every number there)";
+
+	it("parses CLI ports like the guard hook (no P6, no port + 1, no host:port, no dates, no game port)", () => {
+		expect([...parseCliPorts(SPECIFICS)]).toEqual([21026]);
+		expect([
+			...parseCliPorts(SPECIFICS.replace("21026,", "21026, 21036,")),
+		]).toEqual([21026, 21036]);
+		expect([
+			...parseCliPorts(
+				"- Server CLI port (confirmed 2026-11-28 at 127.0.0.1:21025: 21025 and 30001 | 40001)",
+			),
+		]).toEqual([30001]);
+		expect([
+			...parseCliPorts(
+				"Never touch the server CLI port (assumed game port + 1, see Project specifics)",
+			),
+		]).toEqual([]);
+		expect([
+			...parseCliPorts("port 21027 on a line without the phrase"),
+		]).toEqual([]);
+	});
+
+	it("refuses the default CLI port with exit 3", () => {
+		const ports = loadCliPorts({ claudeMdPaths: [], env: {} });
+		expect(() =>
+			assertNotCliPort({ host: "127.0.0.1", port: DEFAULT_CLI_PORT }, ports),
+		).toThrow(/CLI port/);
+		try {
+			assertNotCliPort({ host: "127.0.0.1", port: DEFAULT_CLI_PORT }, ports);
+		} catch (error) {
+			expect((error as { exitCode: number }).exitCode).toBe(EXIT.REFUSED);
+		}
+		// A YAML string port is compared as a number.
+		expect(() =>
+			assertNotCliPort(
+				{
+					host: "127.0.0.1",
+					port: String(DEFAULT_CLI_PORT) as unknown as number,
+				},
+				ports,
+			),
+		).toThrow(/CLI port/);
+	});
+
+	it("refuses a port listed on the CLAUDE.md line, allows the game port", () => {
+		const ports = loadCliPorts({
+			claudeMdPaths: ["/virtual/CLAUDE.md"],
+			env: {},
+			readFile: () => SPECIFICS.replace("21026,", "21026, 21036,"),
+		});
+		expect(() => assertNotCliPort({ port: 21036 }, ports)).toThrow(/CLI port/);
+		expect(() => assertNotCliPort({ port: 21025 }, ports)).not.toThrow();
+	});
+
+	it("still refuses the default when CLAUDE.md is missing or unreadable", () => {
+		const unreadable = loadCliPorts({
+			claudeMdPaths: ["/nonexistent/CLAUDE.md", "/virtual/CLAUDE.md"],
+			env: {},
+			readFile: () => {
+				throw new Error("EACCES");
+			},
+		});
+		expect([...unreadable]).toEqual([DEFAULT_CLI_PORT]);
+		const missing = loadCliPorts({
+			claudeMdPaths: [join(tmpdir(), "no-such-dir-cli-ports", "CLAUDE.md")],
+			env: {},
+		});
+		expect(missing.has(DEFAULT_CLI_PORT)).toBe(true);
+	});
+
+	it("lets SCREEPS_CLI_PORTS add ports but never remove the default", () => {
+		const ports = loadCliPorts({
+			claudeMdPaths: [],
+			env: { SCREEPS_CLI_PORTS: "30001, 30002 junk -21026" },
+		});
+		expect([...ports].sort()).toEqual([DEFAULT_CLI_PORT, 30001, 30002].sort());
+	});
+
+	it("reads this checkout's real CLAUDE.md without crashing", () => {
+		const ports = loadCliPorts({ env: {} });
+		expect(ports.has(DEFAULT_CLI_PORT)).toBe(true);
+		expect(ports.has(21025)).toBe(false);
+	});
+
+	describe("wiring: the client refuses before any network call", () => {
+		let dir: string;
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+			vi.restoreAllMocks();
+			rmSync(dir, { recursive: true, force: true });
+		});
+
+		it("probe exits 3 for a server entry on a CLI port", async () => {
+			dir = mkdtempSync(join(tmpdir(), "cli-port-"));
+			const config = join(dir, "config.yaml");
+			// An unused port, added via SCREEPS_CLI_PORTS, so a regression can't reach a real CLI.
+			writeFileSync(
+				config,
+				"servers:\n  private:\n    host: 127.0.0.1\n    port: 39999\n    token: placeholder\n",
+			);
+			vi.stubEnv("SCREEPS_CONFIG", config);
+			vi.stubEnv("SCREEPS_SERVER", "private");
+			vi.stubEnv("SCREEPS_CLI_PORTS", "39999");
+			const fetchSpy = vi.spyOn(globalThis, "fetch");
+			const out: string[] = [];
+			const capture = (chunk: unknown) => {
+				out.push(String(chunk));
+				return true;
+			};
+			vi.spyOn(process.stdout, "write").mockImplementation(capture);
+			vi.spyOn(process.stderr, "write").mockImplementation(capture);
+			const code = await main(["probe"]);
+			expect(code).toBe(EXIT.REFUSED);
+			expect(out.join("")).toMatch(/port 39999 is a server CLI port/);
+			expect(out.join("")).not.toContain("placeholder");
+			expect(fetchSpy).not.toHaveBeenCalled();
+		});
 	});
 });
