@@ -369,6 +369,36 @@ describe("sync-dist planSync", () => {
 			planSync({ distDir, dest: far, mainCheckout: main, env: { CI: "1" } }),
 		).toThrow(/CI/);
 	});
+
+	function refusal(args: Parameters<typeof planSync>[0]): SyncRefused {
+		try {
+			planSync(args);
+		} catch (error) {
+			expect(error).toBeInstanceOf(SyncRefused);
+			return error as SyncRefused;
+		}
+		throw new Error("planSync did not refuse");
+	}
+
+	it("refuses a dist/ that contains a subdirectory (exit 3)", () => {
+		const { main, dest, distDir } = layout();
+		mkdirSync(join(distDir, "nested"));
+		const error = refusal({ distDir, dest, mainCheckout: main, env: {} });
+		expect(error.exitCode).toBe(3);
+		expect(error.message).toBe(
+			"dist/ contains a subdirectory (nested/); Screeps modules are flat",
+		);
+	});
+
+	it("refuses a destination that contains a subdirectory (exit 3)", () => {
+		const { main, dest, distDir } = layout();
+		mkdirSync(join(dest, "nested"));
+		const error = refusal({ distDir, dest, mainCheckout: main, env: {} });
+		expect(error.exitCode).toBe(3);
+		expect(error.message).toBe(
+			"destination contains a subdirectory (nested/); not a plain branch folder",
+		);
+	});
 });
 
 describe("sync-dist assertMainCheckout", () => {
